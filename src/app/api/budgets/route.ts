@@ -92,10 +92,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Category not found" }, { status: 404 });
     }
 
+    // The unique index (user, category, month, year) makes this race-safe:
+    // a duplicate inserts nothing instead of raising an error.
     const [budget] = await db
       .insert(budgets)
       .values({ userId: userId!, categoryId, amount: String(amount), month, year })
+      .onConflictDoNothing()
       .returning();
+
+    if (!budget) {
+      return NextResponse.json(
+        { error: "A budget for this category and month already exists" },
+        { status: 409 }
+      );
+    }
 
     return NextResponse.json(budget, { status: 201 });
   } catch (err) {

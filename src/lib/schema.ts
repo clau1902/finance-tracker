@@ -7,6 +7,7 @@ import {
   integer,
   pgEnum,
   boolean,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
@@ -93,7 +94,15 @@ export const budgets = pgTable("budgets", {
   month: integer("month").notNull(),
   year: integer("year").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (t) => [
+  // One budget per category per month per user.
+  uniqueIndex("budgets_user_category_month_year_idx").on(
+    t.userId,
+    t.categoryId,
+    t.month,
+    t.year
+  ),
+]);
 
 export const passwordResetTokens = pgTable("password_reset_tokens", {
   id: serial("id").primaryKey(),
