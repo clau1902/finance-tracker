@@ -4,13 +4,44 @@ import { transactions, accounts, categories } from "@/lib/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { requireAuth, validateOrigin } from "@/lib/api";
 import { transactionPatchSchema } from "@/lib/validate";
+import { balanceEffect, type TransactionType } from "@/lib/balance";
+import { parseDate } from "@/lib/dates";
 
-async function getOwnedTransaction(txId: number, userId: number) {
-  const [tx] = await db
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Loads (and row-locks) a transaction owned by the user. */
+async function getOwnedTransaction(tx: Tx, txId: number, userId: number) {
+  const [row] = await tx
     .select()
     .from(transactions)
-    .where(and(eq(transactions.id, txId), eq(transactions.userId, userId)));
-  return tx ?? null;
+    .where(and(eq(transactions.id, txId), eq(transactions.userId, userId)))
+    .for("update");
+  return row ?? null;
+}
+
+async function getExternalAccountId(tx: Tx, accountId: number) {
+  const [acct] = await tx
+    .select({ externalAccountId: accounts.externalAccountId })
+    .from(accounts)
+    .where(eq(accounts.id, accountId));
+  return acct?.externalAccountId ?? null;
+}
+
+/**
+ * Adds `delta` to an account balance. Accounts synced from TrueLayer
+ * (externalAccountId set) get their balance from the bank, so they are skipped.
+ */
+async function adjustBalance(
+  tx: Tx,
+  accountId: number,
+  externalAccountId: string | null,
+  delta: number
+) {
+  if (externalAccountId || delta === 0) return;
+  await tx
+    .update(accounts)
+    .set({ balance: sql`balance + ${delta}` })
+    .where(eq(accounts.id, accountId));
 }
 
 export async function DELETE(
@@ -29,25 +60,23 @@ export async function DELETE(
     const txId = parseInt(id);
     if (isNaN(txId)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
-    const tx = await getOwnedTransaction(txId, userId!);
-    if (!tx) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    // Delete and balance reversal commit together or not at all.
+    const found = await db.transaction(async (tx) => {
+      const existing = await getOwnedTransaction(tx, txId, userId!);
+      if (!existing) return false;
 
-    const [acct] = await db
-      .select({ externalAccountId: accounts.externalAccountId })
-      .from(accounts)
-      .where(eq(accounts.id, tx.accountId));
+      const externalId = await getExternalAccountId(tx, existing.accountId);
+      await tx.delete(transactions).where(eq(transactions.id, txId));
+      await adjustBalance(
+        tx,
+        existing.accountId,
+        externalId,
+        -balanceEffect(existing.type as TransactionType, existing.amount)
+      );
+      return true;
+    });
 
-    await db.delete(transactions).where(eq(transactions.id, txId));
-
-    if (tx.type !== "transfer" && !acct?.externalAccountId) {
-      const balanceDelta =
-        tx.type === "income" ? -parseFloat(String(tx.amount)) : parseFloat(String(tx.amount));
-      await db
-        .update(accounts)
-        .set({ balance: sql`balance + ${balanceDelta}` })
-        .where(eq(accounts.id, tx.accountId));
-    }
-
+    if (!found) return NextResponse.json({ error: "Not found" }, { status: 404 });
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error(err);
@@ -71,9 +100,6 @@ export async function PATCH(
     const txId = parseInt(id);
     if (isNaN(txId)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
-    const existing = await getOwnedTransaction(txId, userId!);
-    if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
-
     const body = await req.json();
     const result = transactionPatchSchema.safeParse(body);
     if (!result.success) {
@@ -82,82 +108,79 @@ export async function PATCH(
         { status: 400 }
       );
     }
-
-    const [oldAcct] = await db
-      .select({ externalAccountId: accounts.externalAccountId })
-      .from(accounts)
-      .where(eq(accounts.id, existing.accountId));
-
-    // Reverse old balance effect (transfers and TrueLayer accounts are unaffected)
-    if (existing.type !== "transfer" && !oldAcct?.externalAccountId) {
-      const oldDelta =
-        existing.type === "income"
-          ? -parseFloat(String(existing.amount))
-          : parseFloat(String(existing.amount));
-      await db
-        .update(accounts)
-        .set({ balance: sql`balance + ${oldDelta}` })
-        .where(eq(accounts.id, existing.accountId));
-    }
-
     const data = result.data;
 
-    // Verify new accountId belongs to this user (if being changed)
-    if (data.accountId && data.accountId !== existing.accountId) {
-      const [acct] = await db
-        .select({ id: accounts.id })
-        .from(accounts)
-        .where(and(eq(accounts.id, data.accountId), eq(accounts.userId, userId!)));
-      if (!acct) {
-        return NextResponse.json({ error: "Account not found" }, { status: 404 });
-      }
+    let newDate: Date | undefined;
+    if (data.date) {
+      const parsed = parseDate(data.date);
+      if (!parsed) return NextResponse.json({ error: "Invalid date" }, { status: 400 });
+      newDate = parsed;
     }
 
-    // Verify new categoryId belongs to this user (if being changed to a non-null value)
-    if (data.categoryId != null && data.categoryId !== existing.categoryId) {
-      const [cat] = await db
-        .select({ id: categories.id })
-        .from(categories)
-        .where(and(eq(categories.id, data.categoryId), eq(categories.userId, userId!)));
-      if (!cat) {
-        return NextResponse.json({ error: "Category not found" }, { status: 404 });
-      }
-    }
+    // Everything below runs in one DB transaction. All validation happens
+    // before the first write, and any failure rolls the whole edit back, so a
+    // rejected edit can never leave an account balance changed.
+    const outcome = await db.transaction(async (tx) => {
+      const existing = await getOwnedTransaction(tx, txId, userId!);
+      if (!existing) return { status: 404, message: "Not found" } as const;
 
-    const [updated] = await db
-      .update(transactions)
-      .set({
-        description: data.description ?? existing.description,
-        amount: data.amount != null ? String(data.amount) : existing.amount,
-        type: data.type ?? existing.type,
-        categoryId: data.categoryId !== undefined ? data.categoryId : existing.categoryId,
-        accountId: data.accountId ?? existing.accountId,
-        date: data.date ? new Date(data.date) : existing.date,
-        notes: data.notes !== undefined ? data.notes : existing.notes,
-      })
-      .where(eq(transactions.id, txId))
-      .returning();
-
-    const newAccountId = updated.accountId;
-    const [newAcct] = newAccountId === existing.accountId
-      ? [oldAcct]
-      : await db
-          .select({ externalAccountId: accounts.externalAccountId })
+      if (data.accountId && data.accountId !== existing.accountId) {
+        const [acct] = await tx
+          .select({ id: accounts.id })
           .from(accounts)
-          .where(eq(accounts.id, newAccountId));
+          .where(and(eq(accounts.id, data.accountId), eq(accounts.userId, userId!)));
+        if (!acct) return { status: 404, message: "Account not found" } as const;
+      }
 
-    if (updated.type !== "transfer" && !newAcct?.externalAccountId) {
-      const newDelta =
-        updated.type === "income"
-          ? parseFloat(String(updated.amount))
-          : -parseFloat(String(updated.amount));
-      await db
-        .update(accounts)
-        .set({ balance: sql`balance + ${newDelta}` })
-        .where(eq(accounts.id, updated.accountId));
+      if (data.categoryId != null && data.categoryId !== existing.categoryId) {
+        const [cat] = await tx
+          .select({ id: categories.id })
+          .from(categories)
+          .where(and(eq(categories.id, data.categoryId), eq(categories.userId, userId!)));
+        if (!cat) return { status: 404, message: "Category not found" } as const;
+      }
+
+      const oldExternalId = await getExternalAccountId(tx, existing.accountId);
+
+      const [updated] = await tx
+        .update(transactions)
+        .set({
+          description: data.description ?? existing.description,
+          amount: data.amount != null ? String(data.amount) : existing.amount,
+          type: data.type ?? existing.type,
+          categoryId: data.categoryId !== undefined ? data.categoryId : existing.categoryId,
+          accountId: data.accountId ?? existing.accountId,
+          date: newDate ?? existing.date,
+          notes: data.notes !== undefined ? data.notes : existing.notes,
+        })
+        .where(eq(transactions.id, txId))
+        .returning();
+
+      // Undo the old effect on the old account, apply the new one on the new account.
+      await adjustBalance(
+        tx,
+        existing.accountId,
+        oldExternalId,
+        -balanceEffect(existing.type as TransactionType, existing.amount)
+      );
+      const newExternalId =
+        updated.accountId === existing.accountId
+          ? oldExternalId
+          : await getExternalAccountId(tx, updated.accountId);
+      await adjustBalance(
+        tx,
+        updated.accountId,
+        newExternalId,
+        balanceEffect(updated.type as TransactionType, updated.amount)
+      );
+
+      return { updated } as const;
+    });
+
+    if ("status" in outcome) {
+      return NextResponse.json({ error: outcome.message }, { status: outcome.status });
     }
-
-    return NextResponse.json(updated);
+    return NextResponse.json(outcome.updated);
   } catch (err) {
     console.error(err);
     return NextResponse.json({ error: "Failed to update" }, { status: 500 });

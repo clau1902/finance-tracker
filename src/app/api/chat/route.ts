@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { transactions, accounts, budgets } from "@/lib/schema";
 import { eq, and, gte, lte, sum, desc, ilike, or } from "drizzle-orm";
 import { requireAuth, applyRateLimit } from "@/lib/api";
+import { parseDate, parseRangeEnd } from "@/lib/dates";
 
 export const maxDuration = 30;
 
@@ -80,8 +81,17 @@ Keep responses under 200 words unless the user asks for more detail.`,
         execute: async ({ limit, type, search, fromDate, toDate }) => {
           const conditions = [eq(transactions.userId, userId!)];
           if (type !== "all") conditions.push(eq(transactions.type, type));
-          if (fromDate) conditions.push(gte(transactions.date, new Date(fromDate)));
-          if (toDate) conditions.push(lte(transactions.date, new Date(toDate)));
+          if (fromDate) {
+            const from = parseDate(fromDate);
+            if (!from) return { error: `Invalid fromDate: ${fromDate}` };
+            conditions.push(gte(transactions.date, from));
+          }
+          if (toDate) {
+            // A date-only toDate includes that whole day.
+            const to = parseRangeEnd(toDate);
+            if (!to) return { error: `Invalid toDate: ${toDate}` };
+            conditions.push(lte(transactions.date, to));
+          }
           if (search)
             conditions.push(
               or(ilike(transactions.description, `%${search}%`))!
@@ -215,12 +225,16 @@ Keep responses under 200 words unless the user asks for more detail.`,
           toDate: z.string().describe("End date ISO format e.g. 2026-03-31"),
         }),
         execute: async ({ fromDate, toDate }) => {
+          const from = parseDate(fromDate);
+          const to = parseRangeEnd(toDate);
+          if (!from || !to) return { error: "Invalid fromDate or toDate" };
+
           const rows = await db.query.transactions.findMany({
             where: and(
               eq(transactions.userId, userId!),
               eq(transactions.type, "expense"),
-              gte(transactions.date, new Date(fromDate)),
-              lte(transactions.date, new Date(toDate))
+              gte(transactions.date, from),
+              lte(transactions.date, to)
             ),
             with: { category: true, account: true },
           });

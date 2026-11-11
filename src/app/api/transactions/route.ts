@@ -4,6 +4,8 @@ import { transactions, accounts, categories } from "@/lib/schema";
 import { eq, desc, and, gte, lte, sql, ilike, or } from "drizzle-orm";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { transactionSchema } from "@/lib/validate";
+import { balanceEffect } from "@/lib/balance";
+import { parseDate, parseRangeEnd } from "@/lib/dates";
 
 export async function GET(req: NextRequest) {
   const { userId, error } = await requireAuth();
@@ -27,8 +29,17 @@ export async function GET(req: NextRequest) {
     if (accountId) conditions.push(eq(transactions.accountId, parseInt(accountId)));
     if (type === "income" || type === "expense" || type === "transfer") conditions.push(eq(transactions.type, type as "income" | "expense" | "transfer"));
     if (categoryId) conditions.push(eq(transactions.categoryId, parseInt(categoryId)));
-    if (from) conditions.push(gte(transactions.date, new Date(from)));
-    if (to) conditions.push(lte(transactions.date, new Date(to)));
+    if (from) {
+      const fromDate = parseDate(from);
+      if (!fromDate) return NextResponse.json({ error: "Invalid 'from' date" }, { status: 400 });
+      conditions.push(gte(transactions.date, fromDate));
+    }
+    if (to) {
+      // A date-only "to" includes that whole day.
+      const toDate = parseRangeEnd(to);
+      if (!toDate) return NextResponse.json({ error: "Invalid 'to' date" }, { status: 400 });
+      conditions.push(lte(transactions.date, toDate));
+    }
     const search = searchParams.get("search");
     if (search) {
       const pattern = `%${search}%`;
@@ -94,27 +105,35 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const [transaction] = await db
-      .insert(transactions)
-      .values({
-        userId: userId!,
-        description,
-        amount: String(amount),
-        type,
-        categoryId: categoryId ?? null,
-        accountId,
-        date: new Date(date),
-        notes: notes ?? null,
-      })
-      .returning();
+    const txDate = parseDate(date);
+    if (!txDate) return NextResponse.json({ error: "Invalid date" }, { status: 400 });
 
-    if (type !== "transfer" && !account.externalAccountId) {
-      const balanceDelta = type === "income" ? amount : -amount;
-      await db
-        .update(accounts)
-        .set({ balance: sql`balance + ${balanceDelta}` })
-        .where(eq(accounts.id, accountId));
-    }
+    // Insert and balance update commit together or not at all.
+    const transaction = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(transactions)
+        .values({
+          userId: userId!,
+          description,
+          amount: String(amount),
+          type,
+          categoryId: categoryId ?? null,
+          accountId,
+          date: txDate,
+          notes: notes ?? null,
+        })
+        .returning();
+
+      // Accounts synced from TrueLayer get their balance from the bank.
+      const delta = balanceEffect(type, amount);
+      if (!account.externalAccountId && delta !== 0) {
+        await tx
+          .update(accounts)
+          .set({ balance: sql`balance + ${delta}` })
+          .where(eq(accounts.id, accountId));
+      }
+      return created;
+    });
 
     return NextResponse.json(transaction, { status: 201 });
   } catch (err) {
