@@ -9,10 +9,9 @@ npm-debug.log*
 .env*
 *.tsbuildinfo
 README.md
-# Config files not needed at runtime (compiled into the build)
+# Config files not needed at build or runtime (postcss.config.mjs IS needed: Tailwind v4 builds CSS through it)
 drizzle.config.ts
 eslint.config.mjs
-postcss.config.mjs
 vitest.config.ts
 # Docker files don't need to be in their own build context
 Dockerfile

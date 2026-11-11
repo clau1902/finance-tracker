@@ -30,6 +30,9 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   // Produces a self-contained build for Docker (server.js + minimal node_modules)
   output: "standalone",
+  // The app doesn't use next/image; disabling the optimizer removes /_next/image,
+  // which was the target of several critical Next.js advisories.
+  images: { unoptimized: true },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },
