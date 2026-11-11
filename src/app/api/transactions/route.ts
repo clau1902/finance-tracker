@@ -6,29 +6,39 @@ import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { transactionSchema } from "@/lib/validate";
 import { balanceEffect } from "@/lib/balance";
 import { parseDate, parseRangeEnd } from "@/lib/dates";
+import { escapeLike, parseOptionalId, parsePagination } from "@/lib/params";
 
 export async function GET(req: NextRequest) {
   const { userId, error } = await requireAuth();
   if (error) return error;
 
-  const ip = req.headers.get("x-forwarded-for") ?? "unknown";
-  const rl = applyRateLimit(`tx-get:${ip}`);
+  const rl = applyRateLimit(`tx-get:${userId}`);
   if (rl) return rl;
 
   try {
     const { searchParams } = new URL(req.url);
-    const accountId = searchParams.get("accountId");
     const type = searchParams.get("type");
-    const categoryId = searchParams.get("categoryId");
     const from = searchParams.get("from");
     const to = searchParams.get("to");
-    const limit = Math.min(parseInt(searchParams.get("limit") || "50"), 200);
-    const offset = parseInt(searchParams.get("offset") || "0");
+
+    const accountId = parseOptionalId(searchParams.get("accountId"));
+    const categoryId = parseOptionalId(searchParams.get("categoryId"));
+    if (accountId === null || categoryId === null) {
+      return NextResponse.json({ error: "Invalid accountId or categoryId" }, { status: 400 });
+    }
+    const page = parsePagination(searchParams);
+    if (!page) {
+      return NextResponse.json(
+        { error: "Invalid pagination: limit must be 1-200 and offset >= 0" },
+        { status: 400 }
+      );
+    }
+    const { limit, offset } = page;
 
     const conditions = [eq(transactions.userId, userId!)];
-    if (accountId) conditions.push(eq(transactions.accountId, parseInt(accountId)));
+    if (accountId) conditions.push(eq(transactions.accountId, accountId));
     if (type === "income" || type === "expense" || type === "transfer") conditions.push(eq(transactions.type, type as "income" | "expense" | "transfer"));
-    if (categoryId) conditions.push(eq(transactions.categoryId, parseInt(categoryId)));
+    if (categoryId) conditions.push(eq(transactions.categoryId, categoryId));
     if (from) {
       const fromDate = parseDate(from);
       if (!fromDate) return NextResponse.json({ error: "Invalid 'from' date" }, { status: 400 });
@@ -42,7 +52,7 @@ export async function GET(req: NextRequest) {
     }
     const search = searchParams.get("search");
     if (search) {
-      const pattern = `%${search}%`;
+      const pattern = `%${escapeLike(search)}%`;
       conditions.push(or(ilike(transactions.description, pattern), ilike(transactions.notes, pattern))!);
     }
 
@@ -69,8 +79,7 @@ export async function POST(req: NextRequest) {
   const { userId, error } = await requireAuth();
   if (error) return error;
 
-  const ip = req.headers.get("x-forwarded-for") ?? "unknown";
-  const rl = applyRateLimit(`tx-post:${userId}:${ip}`, 30);
+  const rl = applyRateLimit(`tx-post:${userId}`, 30);
   if (rl) return rl;
 
   try {

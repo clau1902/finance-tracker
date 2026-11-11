@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { parseId } from "@/lib/params";
 import { db } from "@/lib/db";
 import { accounts, transactions } from "@/lib/schema";
 import { eq, and } from "drizzle-orm";
@@ -26,8 +27,8 @@ export async function PATCH(
 
   try {
     const { id } = await params;
-    const accountId = parseInt(id);
-    if (isNaN(accountId)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+    const accountId = parseId(id);
+    if (accountId === null) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
     const existing = await getOwnedAccount(accountId, userId!);
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -73,8 +74,8 @@ export async function DELETE(
 
   try {
     const { id } = await params;
-    const accountId = parseInt(id);
-    if (isNaN(accountId)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+    const accountId = parseId(id);
+    if (accountId === null) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
     const existing = await getOwnedAccount(accountId, userId!);
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });

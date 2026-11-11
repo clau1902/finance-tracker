@@ -6,12 +6,11 @@ import { eq } from "drizzle-orm";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { accountSchema } from "@/lib/validate";
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   const { userId, error } = await requireAuth();
   if (error) return error;
 
-  const ip = req.headers.get("x-forwarded-for") ?? "unknown";
-  const rl = applyRateLimit(`accounts-get:${ip}`);
+  const rl = applyRateLimit(`accounts-get:${userId}`);
   if (rl) return rl;
 
   try {
@@ -34,8 +33,7 @@ export async function POST(req: NextRequest) {
   const { userId, error } = await requireAuth();
   if (error) return error;
 
-  const ip = req.headers.get("x-forwarded-for") ?? "unknown";
-  const rl = applyRateLimit(`accounts-post:${userId}:${ip}`, 10);
+  const rl = applyRateLimit(`accounts-post:${userId}`, 10);
   if (rl) return rl;
 
   try {

@@ -4,20 +4,39 @@ import { anthropic } from "@ai-sdk/anthropic";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { transactions, accounts, budgets } from "@/lib/schema";
-import { eq, and, gte, lte, sum, desc, ilike, or } from "drizzle-orm";
-import { requireAuth, applyRateLimit } from "@/lib/api";
+import { eq, and, gte, lte, sum, desc, ilike } from "drizzle-orm";
+import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
+import { escapeLike } from "@/lib/params";
 import { parseDate, parseRangeEnd } from "@/lib/dates";
 
 export const maxDuration = 30;
 
+const MAX_MESSAGES = 50;
+
 export async function POST(req: NextRequest) {
+  if (!validateOrigin(req)) {
+    return Response.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   const { userId, error } = await requireAuth();
   if (error) return error;
 
   const rl = applyRateLimit(`chat:${userId}`, 20);
   if (rl) return rl;
 
-  const { messages }: { messages: UIMessage[] } = await req.json();
+  let messages: UIMessage[];
+  try {
+    const body = await req.json();
+    if (!Array.isArray(body?.messages) || body.messages.length === 0 || body.messages.length > MAX_MESSAGES) {
+      return Response.json(
+        { error: `messages must be a non-empty array of at most ${MAX_MESSAGES}` },
+        { status: 400 }
+      );
+    }
+    messages = body.messages;
+  } catch {
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
   const now = new Date();
 
   try {
@@ -93,9 +112,7 @@ Keep responses under 200 words unless the user asks for more detail.`,
             conditions.push(lte(transactions.date, to));
           }
           if (search)
-            conditions.push(
-              or(ilike(transactions.description, `%${search}%`))!
-            );
+            conditions.push(ilike(transactions.description, `%${escapeLike(search)}%`));
 
           const rows = await db.query.transactions.findMany({
             where: and(...conditions),

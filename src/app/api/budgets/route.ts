@@ -9,8 +9,7 @@ export async function GET(req: NextRequest) {
   const { userId, error } = await requireAuth();
   if (error) return error;
 
-  const ip = req.headers.get("x-forwarded-for") ?? "unknown";
-  const rl = applyRateLimit(`budgets-get:${ip}`);
+  const rl = applyRateLimit(`budgets-get:${userId}`);
   if (rl) return rl;
 
   try {
@@ -18,7 +17,10 @@ export async function GET(req: NextRequest) {
     const month = parseInt(searchParams.get("month") || String(new Date().getMonth() + 1));
     const year = parseInt(searchParams.get("year") || String(new Date().getFullYear()));
 
-    if (month < 1 || month > 12 || year < 2000 || year > 2100) {
+    if (
+      !Number.isInteger(month) || !Number.isInteger(year) ||
+      month < 1 || month > 12 || year < 2000 || year > 2100
+    ) {
       return NextResponse.json({ error: "Invalid month or year" }, { status: 400 });
     }
 
@@ -67,8 +69,7 @@ export async function POST(req: NextRequest) {
   const { userId, error } = await requireAuth();
   if (error) return error;
 
-  const ip = req.headers.get("x-forwarded-for") ?? "unknown";
-  const rl = applyRateLimit(`budgets-post:${userId}:${ip}`, 20);
+  const rl = applyRateLimit(`budgets-post:${userId}`, 20);
   if (rl) return rl;
 
   try {

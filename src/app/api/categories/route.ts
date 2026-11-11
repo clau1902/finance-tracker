@@ -5,12 +5,11 @@ import { eq, and } from "drizzle-orm";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { categorySchema } from "@/lib/validate";
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   const { userId, error } = await requireAuth();
   if (error) return error;
 
-  const ip = req.headers.get("x-forwarded-for") ?? "unknown";
-  const rl = applyRateLimit(`categories-get:${ip}`);
+  const rl = applyRateLimit(`categories-get:${userId}`);
   if (rl) return rl;
 
   try {
@@ -33,8 +32,7 @@ export async function POST(req: NextRequest) {
   const { userId, error } = await requireAuth();
   if (error) return error;
 
-  const ip = req.headers.get("x-forwarded-for") ?? "unknown";
-  const rl = applyRateLimit(`categories-post:${userId}:${ip}`, 20);
+  const rl = applyRateLimit(`categories-post:${userId}`, 20);
   if (rl) return rl;
 
   try {

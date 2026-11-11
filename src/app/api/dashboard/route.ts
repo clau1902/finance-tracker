@@ -9,8 +9,7 @@ export async function GET(req: NextRequest) {
   const { userId, error } = await requireAuth();
   if (error) return error;
 
-  const ip = req.headers.get("x-forwarded-for") ?? "unknown";
-  const rl = applyRateLimit(`dashboard:${ip}`);
+  const rl = applyRateLimit(`dashboard:${userId}`);
   if (rl) return rl;
 
   try {

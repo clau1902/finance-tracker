@@ -3,11 +3,10 @@ import { requireAuth, applyRateLimit } from "@/lib/api";
 import { buildAuthUrl } from "@/lib/truelayer";
 
 export async function GET(req: NextRequest) {
-  const { error } = await requireAuth();
+  const { userId, error } = await requireAuth();
   if (error) return error;
 
-  const ip = req.headers.get("x-forwarded-for") ?? "unknown";
-  const rl = applyRateLimit(`truelayer-connect:${ip}`, 20);
+  const rl = applyRateLimit(`truelayer-connect:${userId}`, 20);
   if (rl) return rl;
 
   const origin = process.env.AUTH_URL?.replace(/\/$/, "") ?? new URL(req.url).origin;

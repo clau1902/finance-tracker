@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { parseId } from "@/lib/params";
 import { db } from "@/lib/db";
 import { budgets } from "@/lib/schema";
 import { eq, and } from "drizzle-orm";
@@ -15,13 +16,12 @@ export async function DELETE(
   const { userId, error } = await requireAuth();
   if (error) return error;
 
-  const ip = req.headers.get("x-forwarded-for") ?? "unknown";
-  const rl = applyRateLimit(`budgets-delete:${userId}:${ip}`, 30);
+  const rl = applyRateLimit(`budgets-delete:${userId}`, 30);
   if (rl) return rl;
 
   const { id: idStr } = await params;
-  const id = parseInt(idStr);
-  if (isNaN(id)) {
+  const id = parseId(idStr);
+  if (id === null) {
     return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
   }
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { parseId } from "@/lib/params";
 import { db } from "@/lib/db";
 import { accounts, transactions, categories } from "@/lib/schema";
 import { eq, and, or, isNotNull, inArray } from "drizzle-orm";
@@ -81,8 +82,11 @@ export async function POST(req: NextRequest) {
   if (error) return error;
 
   try {
-    const { accountId } = await req.json();
-    if (!accountId) return NextResponse.json({ error: "accountId required" }, { status: 400 });
+    const body = await req.json().catch(() => null);
+    const accountId = parseId(String(body?.accountId ?? ""));
+    if (accountId === null) {
+      return NextResponse.json({ error: "A valid accountId is required" }, { status: 400 });
+    }
 
     const [account] = await db
       .select()

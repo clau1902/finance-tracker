@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { parseId } from "@/lib/params";
 import { db } from "@/lib/db";
 import { categories, transactions } from "@/lib/schema";
 import { eq, and } from "drizzle-orm";
@@ -18,8 +19,8 @@ export async function PATCH(
 
   try {
     const { id } = await params;
-    const catId = parseInt(id);
-    if (isNaN(catId)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+    const catId = parseId(id);
+    if (catId === null) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
     const [existing] = await db
       .select()
@@ -67,8 +68,8 @@ export async function DELETE(
 
   try {
     const { id } = await params;
-    const catId = parseInt(id);
-    if (isNaN(catId)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+    const catId = parseId(id);
+    if (catId === null) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
     const [existing] = await db
       .select()

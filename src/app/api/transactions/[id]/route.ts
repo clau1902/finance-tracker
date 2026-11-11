@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { parseId } from "@/lib/params";
 import { db } from "@/lib/db";
 import { transactions, accounts, categories } from "@/lib/schema";
 import { eq, and, sql } from "drizzle-orm";
@@ -57,8 +58,8 @@ export async function DELETE(
 
   try {
     const { id } = await params;
-    const txId = parseInt(id);
-    if (isNaN(txId)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+    const txId = parseId(id);
+    if (txId === null) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
     // Delete and balance reversal commit together or not at all.
     const found = await db.transaction(async (tx) => {
@@ -97,8 +98,8 @@ export async function PATCH(
 
   try {
     const { id } = await params;
-    const txId = parseInt(id);
-    if (isNaN(txId)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+    const txId = parseId(id);
+    if (txId === null) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
     const body = await req.json();
     const result = transactionPatchSchema.safeParse(body);
