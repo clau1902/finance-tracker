@@ -23,7 +23,7 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/lib/db", () => {
   const thenable = (value: () => unknown) => {
     const chain: Record<string, unknown> = {};
-    for (const m of ["from", "where", "for", "set", "values"]) chain[m] = () => chain;
+    for (const m of ["from", "where", "for", "set", "values", "limit", "onConflictDoUpdate"]) chain[m] = () => chain;
     chain.returning = () => chain;
     chain.then = (resolve: (v: unknown) => unknown) => resolve(value());
     return chain;
@@ -34,6 +34,12 @@ vi.mock("@/lib/db", () => {
       state.writes.push(`update:${table === accounts ? "accounts" : "transactions"}`);
       return thenable(() => [state.updatedRow]);
     },
+    insert: () => ({
+      values: () => {
+        state.writes.push("insert:merchant_rules");
+        return thenable(() => [{ id: 1 }]);
+      },
+    }),
     delete: (table: unknown) => {
       state.writes.push(`delete:${table === accounts ? "accounts" : "transactions"}`);
       return thenable(() => []);
@@ -135,6 +141,34 @@ describe("PATCH /api/transactions/[id]", () => {
 
     expect(res.status).toBe(200);
     expect(state.writes).toEqual(["update:transactions"]);
+  });
+});
+
+describe("PATCH: re-categorizing teaches the app", () => {
+  it("remembers the merchant and reports how many similar transactions were re-filed", async () => {
+    state.selects = [
+      [existing], // the transaction (no category yet)
+      [{ id: 3, name: "Groceries" }], // the new category
+      [{ externalAccountId: null }], // account
+      [{ id: 9 }], // Uncategorized category
+      [{ id: 11, description: "Groceries" }, { id: 12, description: "Other shop" }], // candidates
+    ];
+    state.updatedRow = { ...existing, categoryId: 3 };
+    const res = await patch({ categoryId: 3 });
+
+    expect(res.status).toBe(200);
+    expect(state.writes).toContain("insert:merchant_rules");
+    expect((await res.json()).similarUpdated).toBe(1); // only the same merchant
+  });
+
+  it("does not remember anything when moving a transaction to Uncategorized", async () => {
+    state.selects = [[existing], [{ id: 9, name: "Uncategorized" }], [{ externalAccountId: null }]];
+    state.updatedRow = { ...existing, categoryId: 9 };
+    const res = await patch({ categoryId: 9 });
+
+    expect(res.status).toBe(200);
+    expect(state.writes).not.toContain("insert:merchant_rules");
+    expect((await res.json()).similarUpdated).toBe(0);
   });
 });
 

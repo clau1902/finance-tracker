@@ -104,6 +104,21 @@ export const budgets = pgTable("budgets", {
   ),
 ]);
 
+export const merchantRules = pgTable("merchant_rules", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id")
+    .references(() => users.id, { onDelete: "cascade" })
+    .notNull(),
+  // Normalized merchant label, see merchantKey() in lib/categorize.ts
+  merchantKey: text("merchant_key").notNull(),
+  categoryId: integer("category_id")
+    .references(() => categories.id, { onDelete: "cascade" })
+    .notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("merchant_rules_user_key_idx").on(t.userId, t.merchantKey),
+]);
+
 export const passwordResetTokens = pgTable("password_reset_tokens", {
   id: serial("id").primaryKey(),
   userId: integer("user_id")

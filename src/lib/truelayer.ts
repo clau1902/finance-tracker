@@ -30,6 +30,9 @@ export interface TrueLayerTransaction {
   currency: string;
   transaction_type: "DEBIT" | "CREDIT";
   merchant_name?: string;
+  /** Bank-supplied category labels, e.g. ["Entertainment", "Cinema"]. Not every provider sends them. */
+  transaction_classification?: string[];
+  transaction_category?: string;
 }
 
 const TYPE_MAP: Record<string, "checking" | "savings" | "credit" | "investment"> = {

@@ -9,8 +9,9 @@ import {
   colorForType,
 } from "@/lib/truelayer";
 import { db } from "@/lib/db";
-import { accounts, transactions, categories } from "@/lib/schema";
+import { accounts } from "@/lib/schema";
 import { and, eq } from "drizzle-orm";
+import { importBankTransactions } from "@/lib/bank-import";
 
 export async function GET(req: NextRequest) {
   const origin = process.env.AUTH_URL?.replace(/\/$/, "") ?? new URL(req.url).origin;
@@ -39,29 +40,6 @@ export async function GET(req: NextRequest) {
     );
 
     const tlAccounts = await getAccounts(accessToken);
-
-    // Find or create "Uncategorized" category once per user
-    let uncategorizedId: number | null = null;
-    const existingCat = await db
-      .select({ id: categories.id })
-      .from(categories)
-      .where(and(eq(categories.userId, userId!), eq(categories.name, "Uncategorized")))
-      .limit(1);
-    if (existingCat.length > 0) {
-      uncategorizedId = existingCat[0].id;
-    } else {
-      const [newCat] = await db
-        .insert(categories)
-        .values({
-          userId: userId!,
-          name: "Uncategorized",
-          type: "expense",
-          color: "#94a3b8",
-          icon: "tag",
-        })
-        .returning({ id: categories.id });
-      uncategorizedId = newCat.id;
-    }
 
     for (const tlAccount of tlAccounts) {
       // Find existing or insert new account
@@ -109,31 +87,11 @@ export async function GET(req: NextRequest) {
       // Sync transactions for this account
       const tlTransactions = await getTransactions(accessToken, tlAccount.account_id);
 
-      for (const tlTx of tlTransactions) {
-        const existingTx = await db
-          .select({ id: transactions.id })
-          .from(transactions)
-          .where(
-            and(
-              eq(transactions.userId, userId!),
-              eq(transactions.externalId, tlTx.transaction_id)
-            )
-          )
-          .limit(1);
-        if (existingTx.length > 0) continue;
-
-        const isCredit = tlTx.transaction_type === "CREDIT";
-        await db.insert(transactions).values({
-          userId: userId!,
-          accountId: dbAccountId,
-          description: tlTx.merchant_name || tlTx.description,
-          amount: String(Math.abs(tlTx.amount)),
-          type: isCredit ? "income" : "expense",
-          categoryId: uncategorizedId,
-          date: new Date(tlTx.timestamp),
-          externalId: tlTx.transaction_id,
-        });
-      }
+      await importBankTransactions({
+        userId: userId!,
+        accountId: dbAccountId,
+        bankTransactions: tlTransactions,
+      });
     }
 
     return NextResponse.redirect(successUrl);

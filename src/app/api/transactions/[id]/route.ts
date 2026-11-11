@@ -7,6 +7,7 @@ import { requireAuth, validateOrigin } from "@/lib/api";
 import { transactionPatchSchema } from "@/lib/validate";
 import { balanceEffect, type TransactionType } from "@/lib/balance";
 import { parseDate } from "@/lib/dates";
+import { rememberMerchantCategory } from "@/lib/bank-import";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -133,12 +134,14 @@ export async function PATCH(
         if (!acct) return { status: 404, message: "Account not found" } as const;
       }
 
+      let newCategoryName: string | null = null;
       if (data.categoryId != null && data.categoryId !== existing.categoryId) {
         const [cat] = await tx
-          .select({ id: categories.id })
+          .select({ id: categories.id, name: categories.name })
           .from(categories)
           .where(and(eq(categories.id, data.categoryId), eq(categories.userId, userId!)));
         if (!cat) return { status: 404, message: "Category not found" } as const;
+        newCategoryName = cat.name;
       }
 
       const oldExternalId = await getExternalAccountId(tx, existing.accountId);
@@ -175,13 +178,29 @@ export async function PATCH(
         balanceEffect(updated.type as TransactionType, updated.amount)
       );
 
-      return { updated } as const;
+      // Re-categorizing teaches the app: remember "this merchant -> this category"
+      // for future bank imports and re-file the same merchant's uncategorized ones.
+      let similarUpdated = 0;
+      if (
+        newCategoryName !== null &&
+        newCategoryName.toLowerCase() !== "uncategorized" &&
+        updated.type !== "transfer" &&
+        updated.categoryId !== null
+      ) {
+        similarUpdated = await rememberMerchantCategory(tx, {
+          userId: userId!,
+          label: updated.description,
+          categoryId: updated.categoryId,
+        });
+      }
+
+      return { updated, similarUpdated } as const;
     });
 
     if ("status" in outcome) {
       return NextResponse.json({ error: outcome.message }, { status: outcome.status });
     }
-    return NextResponse.json(outcome.updated);
+    return NextResponse.json({ ...outcome.updated, similarUpdated: outcome.similarUpdated });
   } catch (err) {
     console.error(err);
     return NextResponse.json({ error: "Failed to update" }, { status: 500 });

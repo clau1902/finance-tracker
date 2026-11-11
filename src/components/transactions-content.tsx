@@ -211,7 +211,13 @@ export function TransactionsContent() {
       body: JSON.stringify({ categoryId }),
     });
     if (res.ok) {
-      toast.success(categoryId ? "Category updated" : "Category removed");
+      const { similarUpdated = 0 } = await res.json().catch(() => ({}));
+      if (!categoryId) toast.success("Category removed");
+      else if (similarUpdated > 0)
+        toast.success(
+          `Category updated, and ${similarUpdated} similar ${similarUpdated === 1 ? "transaction" : "transactions"} moved too. Future imports will use it.`
+        );
+      else toast.success("Category updated");
       fetchTransactions();
     } else {
       toast.error("Failed to update category");
