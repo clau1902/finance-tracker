@@ -65,20 +65,46 @@ export function buildAuthUrl(clientId: string, redirectUri: string): string {
   const params = new URLSearchParams({
     response_type: "code",
     client_id: clientId,
-    scope: "accounts balance transactions",
+    // offline_access => TrueLayer also returns a refresh token; without it the
+    // connection only works for the 1 hour the access token lives.
+    scope: "accounts balance transactions offline_access",
     redirect_uri: redirectUri,
     ...(process.env.TRUELAYER_SANDBOX !== "false" && { providers: "mock" }),
   });
   return `${TRUELAYER_AUTH_URL}/?${params.toString()}`;
 }
 
-/** Exchange an authorization code for an access token. */
+/** The bank rejected our credentials (expired/revoked consent or token). The user must reconnect. */
+export class BankAuthError extends Error {
+  constructor(message = "Bank authorization failed") {
+    super(message);
+    this.name = "BankAuthError";
+  }
+}
+
+export interface TokenSet {
+  accessToken: string;
+  /** Null when the connection was made without offline_access. */
+  refreshToken: string | null;
+  expiresAt: Date;
+}
+
+function toTokenSet(json: { access_token: string; refresh_token?: string; expires_in?: number }): TokenSet {
+  const expiresIn = Number(json.expires_in);
+  return {
+    accessToken: json.access_token,
+    refreshToken: json.refresh_token ?? null,
+    expiresAt: new Date(Date.now() + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 3600) * 1000),
+  };
+}
+
+/** Exchange an authorization code for tokens. */
 export async function exchangeCode(
   code: string,
   clientId: string,
   clientSecret: string,
   redirectUri: string
-): Promise<string> {
+): Promise<TokenSet> {
   const res = await fetch(`${TRUELAYER_AUTH_URL}/connect/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -94,23 +120,58 @@ export async function exchangeCode(
     const text = await res.text();
     throw new Error(`TrueLayer token exchange failed: ${text}`);
   }
-  const json = await res.json();
-  return json.access_token;
+  return toTokenSet(await res.json());
+}
+
+/**
+ * Get a fresh access token from a refresh token. Throws BankAuthError when the
+ * bank connection itself is no longer valid (invalid_grant), and a plain Error
+ * for anything transient (network, 5xx) so callers don't force a reconnect.
+ */
+export async function refreshAccessToken(
+  refreshToken: string,
+  clientId: string,
+  clientSecret: string
+): Promise<TokenSet> {
+  const res = await fetch(`${TRUELAYER_AUTH_URL}/connect/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    if (res.status === 400 && body?.error === "invalid_grant") {
+      throw new BankAuthError("Bank connection expired");
+    }
+    throw new Error(`TrueLayer token refresh failed: ${res.status}`);
+  }
+  return toTokenSet(await res.json());
+}
+
+async function dataGet<T>(accessToken: string, path: string): Promise<T> {
+  const res = await fetch(`${TRUELAYER_API_URL}${path}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (res.status === 401 || res.status === 403) throw new BankAuthError();
+  if (!res.ok) throw new Error(`TrueLayer ${path} failed: ${res.status}`);
+  return res.json() as Promise<T>;
 }
 
 /** Fetch the user's accounts using an access token. */
 export async function getAccounts(accessToken: string): Promise<TrueLayerAccount[]> {
-  const res = await fetch(`${TRUELAYER_API_URL}/data/v1/accounts`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  if (!res.ok) {
-    throw new Error(`TrueLayer getAccounts failed: ${res.status}`);
-  }
-  const json = await res.json();
+  const json = await dataGet<{ results?: TrueLayerAccount[] }>(accessToken, "/data/v1/accounts");
   return json.results ?? [];
 }
 
-/** Fetch transactions for a single account (defaults to last 90 days). */
+/**
+ * Fetch transactions for a single account (defaults to last 90 days).
+ * Throws on failure: an empty list must mean "no transactions", never "the request failed".
+ */
 export async function getTransactions(
   accessToken: string,
   accountId: string
@@ -118,25 +179,21 @@ export async function getTransactions(
   const from = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)
     .toISOString()
     .split("T")[0];
-  const res = await fetch(
-    `${TRUELAYER_API_URL}/data/v1/accounts/${accountId}/transactions?from=${from}`,
-    { headers: { Authorization: `Bearer ${accessToken}` } }
+  const json = await dataGet<{ results?: TrueLayerTransaction[] }>(
+    accessToken,
+    `/data/v1/accounts/${accountId}/transactions?from=${from}`
   );
-  if (!res.ok) return [];
-  const json = await res.json();
   return json.results ?? [];
 }
 
-/** Fetch the balance for a single account. */
+/** Fetch the balance for a single account (null if the bank returned none). Throws on failure. */
 export async function getBalance(
   accessToken: string,
   accountId: string
 ): Promise<TrueLayerBalance | null> {
-  const res = await fetch(
-    `${TRUELAYER_API_URL}/data/v1/accounts/${accountId}/balance`,
-    { headers: { Authorization: `Bearer ${accessToken}` } }
+  const json = await dataGet<{ results?: TrueLayerBalance[] }>(
+    accessToken,
+    `/data/v1/accounts/${accountId}/balance`
   );
-  if (!res.ok) return null;
-  const json = await res.json();
   return json.results?.[0] ?? null;
 }

@@ -50,6 +50,12 @@ export const accounts = pgTable("accounts", {
   // Open banking fields (TrueLayer)
   externalAccountId: text("truelayer_account_id"),
   externalAccessToken: text("truelayer_access_token"),
+  // Long-lived credential (needs the offline_access scope) used to get new access tokens.
+  externalRefreshToken: text("truelayer_refresh_token"),
+  externalTokenExpiresAt: timestamp("truelayer_token_expires_at"),
+  lastSyncedAt: timestamp("last_synced_at"),
+  // Set when the bank connection can no longer be refreshed (consent expired/revoked).
+  needsReconnect: boolean("needs_reconnect").notNull().default(false),
   retired: boolean("retired").notNull().default(false),
 });
 

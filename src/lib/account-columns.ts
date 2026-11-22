@@ -6,7 +6,7 @@ import { accounts } from "@/lib/schema";
  * server: API responses select/return accounts through the helpers below
  * instead of `select()` / `with: { account: true }` / bare `.returning()`.
  */
-const SECRET_KEYS = ["externalAccessToken"] as const;
+const SECRET_KEYS = ["externalAccessToken", "externalRefreshToken"] as const;
 
 type SecretKey = (typeof SECRET_KEYS)[number];
 

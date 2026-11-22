@@ -1,0 +1,195 @@
+import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { accounts, transactions } from "@/lib/schema";
+import {
+  BankAuthError,
+  getBalance,
+  getTransactions,
+  refreshAccessToken,
+  type TrueLayerBalance,
+  type TrueLayerTransaction,
+} from "@/lib/truelayer";
+import { importBankTransactions } from "@/lib/bank-import";
+
+/** Refresh the access token this long before it actually expires. */
+const REFRESH_MARGIN_MS = 60_000;
+
+export interface SyncableAccount {
+  id: number;
+  userId: number;
+  externalAccountId: string;
+  externalAccessToken: string | null;
+  externalRefreshToken: string | null;
+  externalTokenExpiresAt: Date | null;
+}
+
+export type SyncOutcome =
+  | { status: "ok"; imported: number; categorized: number; balance: number | null; transferPairs: number }
+  | { status: "needs_reconnect" }
+  | { status: "error"; message: string };
+
+// A sync already running for an account is shared, not started twice. Refresh
+// tokens must not be redeemed concurrently (banks can invalidate them).
+// In-memory, so this holds for a single server instance.
+const inFlight = new Map<number, Promise<SyncOutcome>>();
+
+export function syncBankAccount(account: SyncableAccount): Promise<SyncOutcome> {
+  const running = inFlight.get(account.id);
+  if (running) return running;
+  const started = runSync(account).finally(() => inFlight.delete(account.id));
+  inFlight.set(account.id, started);
+  return started;
+}
+
+async function runSync(account: SyncableAccount): Promise<SyncOutcome> {
+  let accessToken = account.externalAccessToken;
+  let refreshToken = account.externalRefreshToken;
+  let expiresAt = account.externalTokenExpiresAt;
+
+  const refresh = async () => {
+    const oldRefresh = refreshToken!;
+    const tokens = await refreshAccessToken(
+      oldRefresh,
+      process.env.TRUELAYER_CLIENT_ID!,
+      process.env.TRUELAYER_CLIENT_SECRET!
+    );
+    accessToken = tokens.accessToken;
+    expiresAt = tokens.expiresAt;
+    refreshToken = tokens.refreshToken ?? oldRefresh;
+
+    await db
+      .update(accounts)
+      .set({ externalAccessToken: accessToken, externalTokenExpiresAt: expiresAt, externalRefreshToken: refreshToken })
+      .where(eq(accounts.id, account.id));
+
+    // Accounts from the same bank connection share one refresh token; if the
+    // bank rotated it, keep the sibling accounts working too.
+    if (refreshToken !== oldRefresh) {
+      await db
+        .update(accounts)
+        .set({ externalRefreshToken: refreshToken })
+        .where(and(eq(accounts.userId, account.userId), eq(accounts.externalRefreshToken, oldRefresh)));
+    }
+  };
+
+  const fetchData = async (): Promise<{ balance: TrueLayerBalance | null; txs: TrueLayerTransaction[] }> => {
+    const balance = await getBalance(accessToken!, account.externalAccountId);
+    const txs = await getTransactions(accessToken!, account.externalAccountId);
+    return { balance, txs };
+  };
+
+  try {
+    // Proactively renew an expired (or unknown-age) access token.
+    if (refreshToken && (!expiresAt || expiresAt.getTime() - Date.now() < REFRESH_MARGIN_MS)) {
+      await refresh();
+    }
+    if (!accessToken) throw new BankAuthError("No access token stored");
+
+    let data;
+    try {
+      data = await fetchData();
+    } catch (err) {
+      // Token rejected despite looking valid: renew once and retry.
+      if (err instanceof BankAuthError && refreshToken) {
+        await refresh();
+        data = await fetchData();
+      } else {
+        throw err;
+      }
+    }
+
+    if (data.balance) {
+      await db
+        .update(accounts)
+        .set({ balance: String(data.balance.current), currency: data.balance.currency })
+        .where(eq(accounts.id, account.id));
+    }
+
+    const { imported, categorized } = await importBankTransactions({
+      userId: account.userId,
+      accountId: account.id,
+      bankTransactions: data.txs,
+    });
+    const transferPairs = await pairTransfers(account.userId);
+
+    await db
+      .update(accounts)
+      .set({ lastSyncedAt: new Date(), needsReconnect: false })
+      .where(eq(accounts.id, account.id));
+
+    return { status: "ok", imported, categorized, balance: data.balance?.current ?? null, transferPairs };
+  } catch (err) {
+    if (err instanceof BankAuthError) {
+      await db.update(accounts).set({ needsReconnect: true }).where(eq(accounts.id, account.id));
+      return { status: "needs_reconnect" };
+    }
+    console.error("[bank-sync]", err);
+    return { status: "error", message: "The bank could not be reached. Try again later." };
+  }
+}
+
+/** Marks matching expense/income pairs across the user's linked accounts as transfers. */
+export async function pairTransfers(userId: number): Promise<number> {
+  const linkedAccounts = await db
+    .select({ id: accounts.id, currency: accounts.currency })
+    .from(accounts)
+    .where(and(eq(accounts.userId, userId), isNotNull(accounts.externalAccountId)));
+
+  if (linkedAccounts.length < 2) return 0;
+
+  const accountIds = linkedAccounts.map((a) => a.id);
+  const currencyByAccountId: Record<number, string> = Object.fromEntries(
+    linkedAccounts.map((a) => [a.id, a.currency])
+  );
+
+  const candidates = await db
+    .select({
+      id: transactions.id,
+      amount: transactions.amount,
+      type: transactions.type,
+      date: transactions.date,
+      accountId: transactions.accountId,
+    })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.userId, userId),
+        inArray(transactions.accountId, accountIds),
+        or(eq(transactions.type, "income"), eq(transactions.type, "expense"))
+      )
+    );
+
+  const toMark = new Set<number>();
+
+  for (const tx of candidates) {
+    if (toMark.has(tx.id) || tx.type !== "expense") continue;
+
+    const txDate = new Date(tx.date).getTime();
+    const txAmount = parseFloat(String(tx.amount));
+    const txCurrency = currencyByAccountId[tx.accountId];
+
+    const match = candidates.find(
+      (other) =>
+        !toMark.has(other.id) &&
+        other.type === "income" &&
+        other.accountId !== tx.accountId &&
+        currencyByAccountId[other.accountId] === txCurrency &&
+        parseFloat(String(other.amount)) === txAmount &&
+        Math.abs(new Date(other.date).getTime() - txDate) <= 24 * 60 * 60 * 1000
+    );
+
+    if (match) {
+      toMark.add(tx.id);
+      toMark.add(match.id);
+    }
+  }
+
+  if (toMark.size > 0) {
+    await db
+      .update(transactions)
+      .set({ type: "transfer", categoryId: null })
+      .where(and(eq(transactions.userId, userId), inArray(transactions.id, [...toMark])));
+  }
+
+  return toMark.size / 2;
+}

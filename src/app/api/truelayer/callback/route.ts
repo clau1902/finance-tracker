@@ -32,13 +32,14 @@ export async function GET(req: NextRequest) {
   try {
     const redirectUri = `${origin}/api/truelayer/callback`;
 
-    const accessToken = await exchangeCode(
+    const tokens = await exchangeCode(
       code,
       process.env.TRUELAYER_CLIENT_ID!,
       process.env.TRUELAYER_CLIENT_SECRET!,
       redirectUri
     );
 
+    const accessToken = tokens.accessToken;
     const tlAccounts = await getAccounts(accessToken);
 
     for (const tlAccount of tlAccounts) {
@@ -58,13 +59,19 @@ export async function GET(req: NextRequest) {
 
       if (existing.length > 0) {
         dbAccountId = existing[0].id;
-        // Refresh the access token and currency so syncing works after reconnect
+        // Store the new tokens and currency so syncing works after a reconnect
         await db
           .update(accounts)
-          .set({ externalAccessToken: accessToken, currency: tlAccount.currency })
+          .set({
+            externalAccessToken: accessToken,
+            externalRefreshToken: tokens.refreshToken,
+            externalTokenExpiresAt: tokens.expiresAt,
+            needsReconnect: false,
+            currency: tlAccount.currency,
+          })
           .where(eq(accounts.id, dbAccountId));
       } else {
-        const balance = await getBalance(accessToken, tlAccount.account_id);
+        const balance = await getBalance(accessToken, tlAccount.account_id).catch(() => null);
         const type = mapAccountType(tlAccount.account_type);
 
         const [inserted] = await db
@@ -78,6 +85,9 @@ export async function GET(req: NextRequest) {
             color: colorForType(type),
             externalAccountId: tlAccount.account_id,
             externalAccessToken: accessToken,
+            externalRefreshToken: tokens.refreshToken,
+            externalTokenExpiresAt: tokens.expiresAt,
+            lastSyncedAt: new Date(),
           })
           .returning({ id: accounts.id });
 

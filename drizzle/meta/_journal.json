@@ -43,6 +43,13 @@
       "when": 1794399868896,
       "tag": "0005_merchant_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795343230572,
+      "tag": "0006_bank_refresh_tokens",
+      "breakpoints": true
     }
   ]
 }

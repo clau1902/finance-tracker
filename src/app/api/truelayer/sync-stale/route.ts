@@ -1,0 +1,62 @@
+import { NextRequest, NextResponse } from "next/server";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { accounts } from "@/lib/schema";
+import { applyRateLimit, requireAuth, validateOrigin } from "@/lib/api";
+import { syncBankAccount } from "@/lib/bank-sync";
+
+/** Accounts synced more recently than this are left alone. */
+export const STALE_AFTER_MS = 30 * 60 * 1000;
+const MAX_ACCOUNTS_PER_CALL = 10;
+
+/**
+ * Called by the app shell on load and periodically: refreshes the user's bank
+ * accounts that haven't been synced lately, and reports which connections need
+ * the user to reconnect their bank.
+ */
+export async function POST(req: NextRequest) {
+  if (!validateOrigin(req)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const { userId, error } = await requireAuth();
+  if (error) return error;
+
+  const rl = applyRateLimit(`sync-stale:${userId}`, 10);
+  if (rl) return rl;
+
+  try {
+    const linked = await db
+      .select()
+      .from(accounts)
+      .where(and(eq(accounts.userId, userId!), eq(accounts.retired, false), isNotNull(accounts.externalAccountId)));
+
+    const needsReconnect = linked.filter((a) => a.needsReconnect).map((a) => ({ id: a.id, name: a.name }));
+    const cutoff = Date.now() - STALE_AFTER_MS;
+    const stale = linked
+      .filter((a) => !a.needsReconnect && (!a.lastSyncedAt || a.lastSyncedAt.getTime() < cutoff))
+      .slice(0, MAX_ACCOUNTS_PER_CALL);
+
+    let imported = 0;
+    let failed = 0;
+    // One at a time: accounts from one bank share a refresh token.
+    for (const account of stale) {
+      const outcome = await syncBankAccount({
+        id: account.id,
+        userId: userId!,
+        externalAccountId: account.externalAccountId!,
+        externalAccessToken: account.externalAccessToken,
+        externalRefreshToken: account.externalRefreshToken,
+        externalTokenExpiresAt: account.externalTokenExpiresAt,
+      });
+      if (outcome.status === "ok") imported += outcome.imported;
+      else if (outcome.status === "needs_reconnect") needsReconnect.push({ id: account.id, name: account.name });
+      else failed++;
+    }
+
+    return NextResponse.json({ synced: stale.length - failed, imported, failed, needsReconnect });
+  } catch (err) {
+    console.error(err);
+    return NextResponse.json({ error: "Sync failed" }, { status: 500 });
+  }
+}

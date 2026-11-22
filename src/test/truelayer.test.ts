@@ -24,6 +24,11 @@ describe("buildAuthUrl", () => {
     expect(url).toContain(encodeURIComponent(callback));
   });
 
+  it("requests offline_access so the connection lasts longer than an hour", () => {
+    const url = buildAuthUrl("test-id", "http://localhost/callback");
+    expect(decodeURIComponent(url)).toContain("offline_access");
+  });
+
   it("includes the sandbox mock provider", () => {
     const url = buildAuthUrl("test-id", "http://localhost/callback");
     expect(url).toContain("providers=mock");
@@ -56,14 +61,19 @@ describe("exchangeCode", () => {
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
         fetched.push({ url: url as string, body: init?.body?.toString() ?? "" });
-        return new Response(JSON.stringify({ access_token: "tok_abc" }), { status: 200 });
+        return new Response(
+          JSON.stringify({ access_token: "tok_abc", refresh_token: "ref_abc", expires_in: 3600 }),
+          { status: 200 }
+        );
       })
     );
 
     const { exchangeCode } = await import("@/lib/truelayer");
     const token = await exchangeCode("mycode", "client-id", "client-secret", "http://localhost/cb");
 
-    expect(token).toBe("tok_abc");
+    expect(token.accessToken).toBe("tok_abc");
+    expect(token.refreshToken).toBe("ref_abc");
+    expect(token.expiresAt.getTime()).toBeGreaterThan(Date.now() + 3_500_000);
     expect(fetched[0].url).toContain("/connect/token");
     expect(fetched[0].body).toContain("code=mycode");
     expect(fetched[0].body).toContain("client_id=client-id");
@@ -109,5 +119,65 @@ describe("getAccounts", () => {
     const { getAccounts } = await import("@/lib/truelayer");
     await getAccounts("my-access-token");
     expect((calls[0].headers as Record<string, string>)?.Authorization).toBe("Bearer my-access-token");
+  });
+});
+
+describe("refreshAccessToken", () => {
+  const stub = (status: number, body: unknown) =>
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status })));
+
+  it("redeems the refresh token and returns the new tokens", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_u: string, init?: RequestInit) => {
+        calls.push(init?.body?.toString() ?? "");
+        return new Response(JSON.stringify({ access_token: "new", refresh_token: "newref", expires_in: 1800 }), { status: 200 });
+      })
+    );
+    const { refreshAccessToken } = await import("@/lib/truelayer");
+    const t = await refreshAccessToken("oldref", "id", "secret");
+
+    expect(t).toMatchObject({ accessToken: "new", refreshToken: "newref" });
+    expect(calls[0]).toContain("grant_type=refresh_token");
+    expect(calls[0]).toContain("refresh_token=oldref");
+  });
+
+  it("throws BankAuthError on invalid_grant (connection expired or revoked)", async () => {
+    stub(400, { error: "invalid_grant" });
+    const { refreshAccessToken, BankAuthError } = await import("@/lib/truelayer");
+    await expect(refreshAccessToken("r", "id", "s")).rejects.toBeInstanceOf(BankAuthError);
+  });
+
+  it("throws a plain error (not BankAuthError) for transient failures", async () => {
+    stub(503, {});
+    const { refreshAccessToken, BankAuthError } = await import("@/lib/truelayer");
+    const err = await refreshAccessToken("r", "id", "s").catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(BankAuthError);
+  });
+});
+
+describe("data calls distinguish auth failures from other failures", () => {
+  it.each([401, 403])("HTTP %i throws BankAuthError", async (status) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status })));
+    const { getBalance, getTransactions, BankAuthError } = await import("@/lib/truelayer");
+    await expect(getBalance("t", "a")).rejects.toBeInstanceOf(BankAuthError);
+    await expect(getTransactions("t", "a")).rejects.toBeInstanceOf(BankAuthError);
+  });
+
+  it("HTTP 500 throws a plain error, so a failed request is never read as 'no transactions'", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
+    const { getTransactions, BankAuthError } = await import("@/lib/truelayer");
+    const err = await getTransactions("t", "a").catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(BankAuthError);
+  });
+
+  it("returns an empty list when the bank has none", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ results: [] }), { status: 200 })));
+    const { getTransactions, getBalance } = await import("@/lib/truelayer");
+    expect(await getTransactions("t", "a")).toEqual([]);
+    expect(await getBalance("t", "a")).toBeNull();
   });
 });

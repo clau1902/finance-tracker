@@ -6,17 +6,19 @@ import { publicAccountColumns, hiddenAccountSecrets } from "@/lib/account-column
 
 // Mock driver: builds real SQL without connecting to a database.
 const db = drizzle.mock({ schema });
-const SECRET_COLUMN = "truelayer_access_token";
+const SECRET_COLUMNS = ["truelayer_access_token", "truelayer_refresh_token"];
 
 describe("account secrets never leave the server", () => {
   it("the unsafe default query does include the token (so this test is meaningful)", () => {
-    expect(db.select().from(schema.accounts).toSQL().sql).toContain(SECRET_COLUMN);
+    const sql = db.select().from(schema.accounts).toSQL().sql;
+    for (const c of SECRET_COLUMNS) expect(sql).toContain(c);
   });
 
   it("publicAccountColumns omits the token but keeps normal columns", () => {
     const sql = db.select(publicAccountColumns).from(schema.accounts).toSQL().sql;
-    expect(sql).not.toContain(SECRET_COLUMN);
+    for (const c of SECRET_COLUMNS) expect(sql).not.toContain(c);
     expect(sql).toContain('"balance"');
+    expect(sql).toContain('"needs_reconnect"');
     expect(sql).toContain('"truelayer_account_id"');
   });
 
@@ -26,14 +28,14 @@ describe("account secrets never leave the server", () => {
       .set({ name: "x" })
       .returning(publicAccountColumns)
       .toSQL().sql;
-    expect(sql).not.toContain(SECRET_COLUMN);
+    for (const c of SECRET_COLUMNS) expect(sql).not.toContain(c);
   });
 
   it("hiddenAccountSecrets removes the token from the account relation", () => {
     const sql = db.query.transactions
       .findMany({ with: { category: true, account: { columns: hiddenAccountSecrets } } })
       .toSQL().sql;
-    expect(sql).not.toContain(SECRET_COLUMN);
+    for (const c of SECRET_COLUMNS) expect(sql).not.toContain(c);
     expect(sql).toContain("account");
   });
 });
