@@ -5,6 +5,7 @@ import { accounts } from "@/lib/schema";
 import { eq } from "drizzle-orm";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { accountSchema } from "@/lib/validate";
+import { publicAccountColumns } from "@/lib/account-columns";
 
 export async function GET() {
   const { userId, error } = await requireAuth();
@@ -15,7 +16,7 @@ export async function GET() {
 
   try {
     const rows = await db
-      .select()
+      .select(publicAccountColumns)
       .from(accounts)
       .where(eq(accounts.userId, userId!));
     return NextResponse.json(rows);
@@ -56,7 +57,7 @@ export async function POST(req: NextRequest) {
         balance: String(balance),
         color: color ?? "#0d9488",
       })
-      .returning();
+      .returning(publicAccountColumns);
 
     return NextResponse.json(account, { status: 201 });
   } catch (err) {

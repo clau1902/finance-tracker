@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseId } from "@/lib/params";
+import { publicAccountColumns } from "@/lib/account-columns";
 import { db } from "@/lib/db";
 import { accounts, transactions } from "@/lib/schema";
 import { eq, and } from "drizzle-orm";
@@ -52,7 +53,7 @@ export async function PATCH(
         ...(data.retired !== undefined && { retired: data.retired }),
       })
       .where(eq(accounts.id, accountId))
-      .returning();
+      .returning(publicAccountColumns);
 
     return NextResponse.json(updated);
   } catch (err) {

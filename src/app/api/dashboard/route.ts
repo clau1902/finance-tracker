@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { transactions, accounts, budgets } from "@/lib/schema";
 import { eq, sum, desc, gte, lte, and, count, lt } from "drizzle-orm";
+import { hiddenAccountSecrets } from "@/lib/account-columns";
 import { requireAuth, applyRateLimit } from "@/lib/api";
 import { getExchangeRates, sumConverted } from "@/lib/fx";
 
@@ -114,7 +115,7 @@ export async function GET(req: NextRequest) {
 
     const recentTransactions = await db.query.transactions.findMany({
       where: eq(transactions.userId, userId!),
-      with: { category: true, account: true },
+      with: { category: true, account: { columns: hiddenAccountSecrets } },
       orderBy: [desc(transactions.date)],
       limit: 8,
     });

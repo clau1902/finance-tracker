@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { transactions, accounts, budgets } from "@/lib/schema";
 import { eq, and, gte, lte, sum, desc, ilike } from "drizzle-orm";
+import { hiddenAccountSecrets } from "@/lib/account-columns";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { escapeLike } from "@/lib/params";
 import { parseDate, parseRangeEnd } from "@/lib/dates";
@@ -116,7 +117,7 @@ Keep responses under 200 words unless the user asks for more detail.`,
 
           const rows = await db.query.transactions.findMany({
             where: and(...conditions),
-            with: { category: true, account: true },
+            with: { category: true, account: { columns: hiddenAccountSecrets } },
             orderBy: [desc(transactions.date)],
             limit,
           });
@@ -253,7 +254,7 @@ Keep responses under 200 words unless the user asks for more detail.`,
               gte(transactions.date, from),
               lte(transactions.date, to)
             ),
-            with: { category: true, account: true },
+            with: { category: true, account: { columns: hiddenAccountSecrets } },
           });
 
           const catMap: Record<

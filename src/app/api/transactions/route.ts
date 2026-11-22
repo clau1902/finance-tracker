@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { transactions, accounts, categories } from "@/lib/schema";
 import { eq, desc, and, gte, lte, sql, ilike, or } from "drizzle-orm";
+import { hiddenAccountSecrets } from "@/lib/account-columns";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { transactionSchema } from "@/lib/validate";
 import { balanceEffect } from "@/lib/balance";
@@ -58,7 +59,7 @@ export async function GET(req: NextRequest) {
 
     const rows = await db.query.transactions.findMany({
       where: and(...conditions),
-      with: { category: true, account: true },
+      with: { category: true, account: { columns: hiddenAccountSecrets } },
       orderBy: [desc(transactions.date)],
       limit,
       offset,
