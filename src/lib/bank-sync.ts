@@ -1,5 +1,12 @@
 import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { credentialExpiry } from "@/lib/bank-policy";
+import {
+  decryptSecret,
+  encryptSecret,
+  isEncrypted,
+  SecretConfigError,
+  SecretDecryptionError,
+} from "@/lib/secret-box";
 import { db } from "@/lib/db";
 import { accounts, transactions } from "@/lib/schema";
 import {
@@ -74,8 +81,22 @@ async function runSync(account: SyncableAccount): Promise<SyncOutcome> {
     return { status: "needs_reconnect" };
   }
 
-  let accessToken = account.externalAccessToken;
-  let refreshToken = account.externalRefreshToken;
+  let accessToken: string | null;
+  let refreshToken: string | null;
+  try {
+    accessToken = account.externalAccessToken ? decryptSecret(account.externalAccessToken, "access") : null;
+    refreshToken = account.externalRefreshToken ? decryptSecret(account.externalRefreshToken, "refresh") : null;
+  } catch (err) {
+    if (err instanceof SecretDecryptionError || err instanceof SecretConfigError) {
+      // Not an expired bank connection, so don't wipe anything: the fix is the key (or reconnecting).
+      console.error("[bank-sync]", err.message);
+      return {
+        status: "error",
+        message: "Stored bank credentials can't be read. Check BANK_TOKEN_KEY, or reconnect your bank.",
+      };
+    }
+    throw err;
+  }
   let expiresAt = account.externalTokenExpiresAt;
 
   const refresh = async () => {
@@ -91,16 +112,36 @@ async function runSync(account: SyncableAccount): Promise<SyncOutcome> {
 
     await db
       .update(accounts)
-      .set({ externalAccessToken: accessToken, externalTokenExpiresAt: expiresAt, externalRefreshToken: refreshToken })
+      .set({
+        externalAccessToken: encryptSecret(accessToken, "access"),
+        externalTokenExpiresAt: expiresAt,
+        externalRefreshToken: encryptSecret(refreshToken, "refresh"),
+      })
       .where(eq(accounts.id, account.id));
 
     // Accounts from the same bank connection share one refresh token; if the
-    // bank rotated it, keep the sibling accounts working too.
+    // bank rotated it, keep the sibling accounts working too. Encryption uses a
+    // random IV, so siblings are matched by their decrypted value, not in SQL.
     if (refreshToken !== oldRefresh) {
-      await db
-        .update(accounts)
-        .set({ externalRefreshToken: refreshToken })
-        .where(and(eq(accounts.userId, account.userId), eq(accounts.externalRefreshToken, oldRefresh)));
+      const candidates = await db
+        .select({ id: accounts.id, token: accounts.externalRefreshToken })
+        .from(accounts)
+        .where(and(eq(accounts.userId, account.userId), isNotNull(accounts.externalRefreshToken)));
+      const siblingIds = candidates
+        .filter((c) => {
+          try {
+            return decryptSecret(c.token!, "refresh") === oldRefresh;
+          } catch {
+            return false;
+          }
+        })
+        .map((c) => c.id);
+      if (siblingIds.length > 0) {
+        await db
+          .update(accounts)
+          .set({ externalRefreshToken: encryptSecret(refreshToken, "refresh") })
+          .where(inArray(accounts.id, siblingIds));
+      }
     }
   };
 
@@ -158,6 +199,28 @@ async function runSync(account: SyncableAccount): Promise<SyncOutcome> {
     console.error("[bank-sync]", err);
     return { status: "error", message: "The bank could not be reached. Try again later." };
   }
+}
+
+/**
+ * Encrypts bank tokens that were stored as plaintext before encryption existed.
+ * Run on server start. Returns how many accounts were updated.
+ */
+export async function encryptLegacyBankCredentials(): Promise<number> {
+  const rows = await db
+    .select({ id: accounts.id, access: accounts.externalAccessToken, refresh: accounts.externalRefreshToken })
+    .from(accounts)
+    .where(or(isNotNull(accounts.externalAccessToken), isNotNull(accounts.externalRefreshToken)));
+
+  let updated = 0;
+  for (const row of rows) {
+    const set: { externalAccessToken?: string; externalRefreshToken?: string } = {};
+    if (row.access && !isEncrypted(row.access)) set.externalAccessToken = encryptSecret(row.access, "access");
+    if (row.refresh && !isEncrypted(row.refresh)) set.externalRefreshToken = encryptSecret(row.refresh, "refresh");
+    if (Object.keys(set).length === 0) continue;
+    await db.update(accounts).set(set).where(eq(accounts.id, row.id));
+    updated++;
+  }
+  return updated;
 }
 
 /** Marks matching expense/income pairs across the user's linked accounts as transfers. */

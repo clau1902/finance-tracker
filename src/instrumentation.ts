@@ -21,6 +21,19 @@ export async function register() {
     } catch (err) {
       console.error("[bank] Credential cleanup failed:", err);
     }
+
+    // Encrypt any bank tokens stored before encryption existed (non-fatal).
+    try {
+      if (!process.env.BANK_TOKEN_KEY) {
+        console.warn("[bank] BANK_TOKEN_KEY is not set: connecting a bank will fail until it is. Generate one with: openssl rand -base64 32");
+      } else {
+        const { encryptLegacyBankCredentials } = await import("@/lib/bank-sync");
+        const n = await encryptLegacyBankCredentials();
+        if (n > 0) console.log(`[bank] Encrypted stored credentials for ${n} account(s)`);
+      }
+    } catch (err) {
+      console.error("[bank] Credential encryption failed:", err);
+    }
   } catch (err) {
     console.error("[db] Migration failed:", err);
     throw err;

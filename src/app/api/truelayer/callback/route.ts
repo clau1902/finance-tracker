@@ -12,6 +12,7 @@ import { db } from "@/lib/db";
 import { accounts } from "@/lib/schema";
 import { and, eq } from "drizzle-orm";
 import { importBankTransactions } from "@/lib/bank-import";
+import { encryptSecret } from "@/lib/secret-box";
 
 export async function GET(req: NextRequest) {
   const origin = process.env.AUTH_URL?.replace(/\/$/, "") ?? new URL(req.url).origin;
@@ -40,6 +41,9 @@ export async function GET(req: NextRequest) {
     );
 
     const accessToken = tokens.accessToken;
+    // Tokens are stored encrypted; this throws (and nothing is stored) if BANK_TOKEN_KEY is missing.
+    const storedAccess = encryptSecret(accessToken, "access");
+    const storedRefresh = tokens.refreshToken ? encryptSecret(tokens.refreshToken, "refresh") : null;
     const tlAccounts = await getAccounts(accessToken);
 
     for (const tlAccount of tlAccounts) {
@@ -63,8 +67,8 @@ export async function GET(req: NextRequest) {
         await db
           .update(accounts)
           .set({
-            externalAccessToken: accessToken,
-            externalRefreshToken: tokens.refreshToken,
+            externalAccessToken: storedAccess,
+            externalRefreshToken: storedRefresh,
             externalTokenExpiresAt: tokens.expiresAt,
             needsReconnect: false,
             connectedAt: new Date(),
@@ -85,8 +89,8 @@ export async function GET(req: NextRequest) {
             currency: tlAccount.currency,
             color: colorForType(type),
             externalAccountId: tlAccount.account_id,
-            externalAccessToken: accessToken,
-            externalRefreshToken: tokens.refreshToken,
+            externalAccessToken: storedAccess,
+            externalRefreshToken: storedRefresh,
             externalTokenExpiresAt: tokens.expiresAt,
             lastSyncedAt: new Date(),
             connectedAt: new Date(),

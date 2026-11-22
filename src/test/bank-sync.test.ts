@@ -42,7 +42,14 @@ vi.mock("@/lib/truelayer", async (importOriginal) => {
   };
 });
 
-import { purgeExpiredBankCredentials, syncBankAccount, type SyncableAccount } from "@/lib/bank-sync";
+import {
+  encryptLegacyBankCredentials,
+  purgeExpiredBankCredentials,
+  syncBankAccount,
+  type SyncableAccount,
+} from "@/lib/bank-sync";
+import { decryptSecret, encryptSecret, isEncrypted } from "@/lib/secret-box";
+import { randomBytes } from "node:crypto";
 import { BankAuthError } from "@/lib/truelayer";
 
 const inOneHour = () => new Date(Date.now() + 3_600_000);
@@ -60,8 +67,19 @@ const account = (over: Partial<SyncableAccount> = {}): SyncableAccount => ({
 });
 
 const flagged = (key: string, value: unknown) => h.updates.some((u) => u[key] === value);
+/** Stored values of a column across all recorded updates, decrypted (and checked to be encrypted). */
+const stored = (key: string, purpose: string) =>
+  h.updates
+    .filter((u) => typeof u[key] === "string")
+    .map((u) => {
+      expect(isEncrypted(u[key] as string)).toBe(true);
+      return decryptSecret(u[key] as string, purpose);
+    });
+const storedAccessTokens = () => stored("externalAccessToken", "access");
+const storedRefreshTokens = () => stored("externalRefreshToken", "refresh");
 
 beforeEach(() => {
+  process.env.BANK_TOKEN_KEY = randomBytes(32).toString("base64");
   h.updates = [];
   h.selectRows = [];
   vi.clearAllMocks();
@@ -93,7 +111,7 @@ describe("syncBankAccount", () => {
     expect(out.status).toBe("ok");
     expect(h.refreshAccessToken).toHaveBeenCalledTimes(1);
     expect(h.getBalance).toHaveBeenCalledWith("access-new", "ext-1");
-    expect(flagged("externalAccessToken", "access-new")).toBe(true);
+    expect(storedAccessTokens()).toEqual(["access-new"]);
   });
 
   it("refreshes when the token age is unknown", async () => {
@@ -151,6 +169,7 @@ describe("syncBankAccount", () => {
   });
 
   it("keeps a rotated refresh token and updates sibling accounts that shared the old one", async () => {
+    h.selectRows = [{ id: 2, token: encryptSecret("refresh-1", "refresh") }];
     h.refreshAccessToken.mockResolvedValue({
       accessToken: "access-new",
       refreshToken: "refresh-2",
@@ -159,8 +178,20 @@ describe("syncBankAccount", () => {
 
     await syncBankAccount(account({ externalTokenExpiresAt: new Date(0) }));
 
-    const withRefresh = h.updates.filter((u) => u.externalRefreshToken === "refresh-2");
-    expect(withRefresh.length).toBe(2); // this account, then the siblings
+    // this account, then the sibling that shared the old token: both encrypted
+    expect(storedRefreshTokens()).toEqual(["refresh-2", "refresh-2"]);
+  });
+
+  it("leaves accounts with a different refresh token alone when one is rotated", async () => {
+    h.selectRows = [
+      { id: 2, token: encryptSecret("refresh-1", "refresh") }, // same connection
+      { id: 3, token: encryptSecret("someone-elses", "refresh") }, // different connection
+    ];
+    h.refreshAccessToken.mockResolvedValue({ accessToken: "a2", refreshToken: "refresh-2", expiresAt: inOneHour() });
+
+    await syncBankAccount(account({ externalTokenExpiresAt: new Date(0) }));
+
+    expect(storedRefreshTokens()).toEqual(["refresh-2", "refresh-2"]); // this account + id 2 only
   });
 
   it("runs only one sync at a time per account", async () => {
@@ -241,5 +272,69 @@ describe("purgeExpiredBankCredentials", () => {
     h.selectRows = [{ id: 1, connectedAt: daysAgo(2), lastSyncedAt: daysAgo(1) }];
     expect(await purgeExpiredBankCredentials()).toBe(0);
     expect(h.updates).toEqual([]);
+  });
+});
+
+describe("encrypted credentials", () => {
+  it("decrypts stored tokens before calling the bank", async () => {
+    const out = await syncBankAccount(
+      account({
+        externalAccessToken: encryptSecret("real-access", "access"),
+        externalRefreshToken: encryptSecret("real-refresh", "refresh"),
+      })
+    );
+
+    expect(out.status).toBe("ok");
+    expect(h.getBalance).toHaveBeenCalledWith("real-access", "ext-1");
+  });
+
+  it("never writes a plaintext token when refreshing", async () => {
+    await syncBankAccount(account({ externalTokenExpiresAt: new Date(0) }));
+
+    const written = h.updates.flatMap((u) => [u.externalAccessToken, u.externalRefreshToken]).filter(Boolean);
+    expect(written.length).toBeGreaterThan(0);
+    for (const value of written) expect(isEncrypted(value as string)).toBe(true);
+  });
+
+  it("reports an error, without wiping or flagging reconnect, when the key is wrong", async () => {
+    const stored = encryptSecret("real-access", "access");
+    process.env.BANK_TOKEN_KEY = randomBytes(32).toString("base64"); // a different key
+
+    const out = await syncBankAccount(account({ externalAccessToken: stored }));
+
+    expect(out.status).toBe("error");
+    expect(flagged("needsReconnect", true)).toBe(false);
+    expect(h.updates.some((u) => u.externalAccessToken === null)).toBe(false);
+    expect(h.getBalance).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when a refresh is needed but no key is configured", async () => {
+    delete process.env.BANK_TOKEN_KEY;
+
+    const out = await syncBankAccount(account({ externalTokenExpiresAt: new Date(0) }));
+
+    expect(out.status).toBe("error");
+    expect(h.updates.some((u) => typeof u.externalAccessToken === "string")).toBe(false);
+  });
+});
+
+describe("encryptLegacyBankCredentials", () => {
+  it("encrypts plaintext tokens and skips values that are already encrypted", async () => {
+    h.selectRows = [
+      { id: 1, access: "plain-access", refresh: null },
+      { id: 2, access: encryptSecret("x", "access"), refresh: encryptSecret("y", "refresh") }, // done already
+      { id: 3, access: "plain-a", refresh: "plain-r" },
+    ];
+
+    expect(await encryptLegacyBankCredentials()).toBe(2);
+    expect(h.updates.length).toBe(2);
+    expect(decryptSecret(h.updates[0].externalAccessToken as string, "access")).toBe("plain-access");
+    expect(h.updates[0].externalRefreshToken).toBeUndefined();
+    expect(decryptSecret(h.updates[1].externalRefreshToken as string, "refresh")).toBe("plain-r");
+  });
+
+  it("does nothing when there are no bank accounts", async () => {
+    h.selectRows = [];
+    expect(await encryptLegacyBankCredentials()).toBe(0);
   });
 });
