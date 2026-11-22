@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { credentialExpiry } from "@/lib/bank-policy";
 import { db } from "@/lib/db";
 import { accounts, transactions } from "@/lib/schema";
 import {
@@ -21,6 +22,8 @@ export interface SyncableAccount {
   externalAccessToken: string | null;
   externalRefreshToken: string | null;
   externalTokenExpiresAt: Date | null;
+  connectedAt: Date | null;
+  lastSyncedAt: Date | null;
 }
 
 export type SyncOutcome =
@@ -41,7 +44,36 @@ export function syncBankAccount(account: SyncableAccount): Promise<SyncOutcome> 
   return started;
 }
 
+/** Deletes stored bank credentials and flags the accounts for reconnect. */
+async function wipeCredentials(where: ReturnType<typeof eq>) {
+  await db
+    .update(accounts)
+    .set({ externalAccessToken: null, externalRefreshToken: null, externalTokenExpiresAt: null, needsReconnect: true })
+    .where(where);
+}
+
+/**
+ * Deletes refresh tokens that outlived our limits (see bank-policy). Called on
+ * server start so unused credentials don't sit in the database. Returns how many accounts.
+ */
+export async function purgeExpiredBankCredentials(now: Date = new Date()): Promise<number> {
+  const rows = await db
+    .select({ id: accounts.id, connectedAt: accounts.connectedAt, lastSyncedAt: accounts.lastSyncedAt })
+    .from(accounts)
+    .where(isNotNull(accounts.externalRefreshToken));
+  const expired = rows.filter((r) => credentialExpiry(r, now) !== null).map((r) => r.id);
+  if (expired.length === 0) return 0;
+  await wipeCredentials(inArray(accounts.id, expired));
+  return expired.length;
+}
+
 async function runSync(account: SyncableAccount): Promise<SyncOutcome> {
+  // Our own credential lifetime limit: past it, delete the tokens instead of using them.
+  if (account.externalRefreshToken && credentialExpiry(account) !== null) {
+    await wipeCredentials(eq(accounts.id, account.id));
+    return { status: "needs_reconnect" };
+  }
+
   let accessToken = account.externalAccessToken;
   let refreshToken = account.externalRefreshToken;
   let expiresAt = account.externalTokenExpiresAt;

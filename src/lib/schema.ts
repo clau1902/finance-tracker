@@ -54,6 +54,8 @@ export const accounts = pgTable("accounts", {
   externalRefreshToken: text("truelayer_refresh_token"),
   externalTokenExpiresAt: timestamp("truelayer_token_expires_at"),
   lastSyncedAt: timestamp("last_synced_at"),
+  // When the bank connection was authorized. Our own credential lifetime limits count from here.
+  connectedAt: timestamp("bank_connected_at"),
   // Set when the bank connection can no longer be refreshed (consent expired/revoked).
   needsReconnect: boolean("needs_reconnect").notNull().default(false),
   retired: boolean("retired").notNull().default(false),

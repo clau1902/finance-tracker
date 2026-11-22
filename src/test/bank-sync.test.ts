@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const h = vi.hoisted(() => ({
   updates: [] as Record<string, unknown>[],
+  selectRows: [] as unknown[],
   getBalance: vi.fn(),
   getTransactions: vi.fn(),
   refreshAccessToken: vi.fn(),
@@ -18,7 +19,7 @@ vi.mock("@/lib/db", () => {
   };
   return {
     db: {
-      select: () => thenable([]), // pairTransfers: fewer than 2 linked accounts
+      select: () => thenable(h.selectRows), // default []: pairTransfers sees fewer than 2 linked accounts
       update: () => ({
         set: (values: Record<string, unknown>) => {
           h.updates.push(values);
@@ -41,10 +42,11 @@ vi.mock("@/lib/truelayer", async (importOriginal) => {
   };
 });
 
-import { syncBankAccount, type SyncableAccount } from "@/lib/bank-sync";
+import { purgeExpiredBankCredentials, syncBankAccount, type SyncableAccount } from "@/lib/bank-sync";
 import { BankAuthError } from "@/lib/truelayer";
 
 const inOneHour = () => new Date(Date.now() + 3_600_000);
+const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000);
 const account = (over: Partial<SyncableAccount> = {}): SyncableAccount => ({
   id: 1,
   userId: 1,
@@ -52,6 +54,8 @@ const account = (over: Partial<SyncableAccount> = {}): SyncableAccount => ({
   externalAccessToken: "access-old",
   externalRefreshToken: "refresh-1",
   externalTokenExpiresAt: inOneHour(),
+  connectedAt: daysAgo(1),
+  lastSyncedAt: null,
   ...over,
 });
 
@@ -59,6 +63,7 @@ const flagged = (key: string, value: unknown) => h.updates.some((u) => u[key] ==
 
 beforeEach(() => {
   h.updates = [];
+  h.selectRows = [];
   vi.clearAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.getBalance.mockResolvedValue({ current: 120.5, available: 120.5, currency: "EUR" });
@@ -172,5 +177,69 @@ describe("syncBankAccount", () => {
 
     expect(h.getBalance).toHaveBeenCalledTimes(1);
     expect(h.importBankTransactions).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("credential lifetime limits", () => {
+  const wiped = () =>
+    h.updates.some(
+      (u) => u.externalAccessToken === null && u.externalRefreshToken === null && u.needsReconnect === true
+    );
+
+  it("deletes the tokens and asks to reconnect once the connection is older than the limit", async () => {
+    const out = await syncBankAccount(account({ connectedAt: daysAgo(31) }));
+
+    expect(out).toEqual({ status: "needs_reconnect" });
+    expect(wiped()).toBe(true);
+    expect(h.refreshAccessToken).not.toHaveBeenCalled();
+    expect(h.getBalance).not.toHaveBeenCalled();
+  });
+
+  it("does the same when the app hasn't synced for too long", async () => {
+    const out = await syncBankAccount(account({ connectedAt: daysAgo(20), lastSyncedAt: daysAgo(15) }));
+
+    expect(out).toEqual({ status: "needs_reconnect" });
+    expect(wiped()).toBe(true);
+    expect(h.getBalance).not.toHaveBeenCalled();
+  });
+
+  it("treats a refresh token with no recorded connection date as expired", async () => {
+    const out = await syncBankAccount(account({ connectedAt: null }));
+    expect(out).toEqual({ status: "needs_reconnect" });
+    expect(wiped()).toBe(true);
+  });
+
+  it("keeps syncing inside both limits", async () => {
+    const out = await syncBankAccount(account({ connectedAt: daysAgo(29), lastSyncedAt: daysAgo(13) }));
+    expect(out.status).toBe("ok");
+    expect(wiped()).toBe(false);
+  });
+
+  it("leaves an old-style connection without a refresh token to the normal auth handling", async () => {
+    const out = await syncBankAccount(account({ externalRefreshToken: null, connectedAt: null }));
+    expect(out.status).toBe("ok"); // still-valid access token, nothing to expire
+    expect(wiped()).toBe(false);
+  });
+});
+
+describe("purgeExpiredBankCredentials", () => {
+  it("wipes only accounts past a limit and reports how many", async () => {
+    h.selectRows = [
+      { id: 1, connectedAt: daysAgo(40), lastSyncedAt: daysAgo(1) }, // too old
+      { id: 2, connectedAt: daysAgo(10), lastSyncedAt: daysAgo(1) }, // fine
+      { id: 3, connectedAt: daysAgo(20), lastSyncedAt: daysAgo(16) }, // idle
+      { id: 4, connectedAt: null, lastSyncedAt: null }, // unknown age
+    ];
+
+    expect(await purgeExpiredBankCredentials()).toBe(3);
+    expect(h.updates).toEqual([
+      { externalAccessToken: null, externalRefreshToken: null, externalTokenExpiresAt: null, needsReconnect: true },
+    ]);
+  });
+
+  it("does nothing when everything is within limits", async () => {
+    h.selectRows = [{ id: 1, connectedAt: daysAgo(2), lastSyncedAt: daysAgo(1) }];
+    expect(await purgeExpiredBankCredentials()).toBe(0);
+    expect(h.updates).toEqual([]);
   });
 });

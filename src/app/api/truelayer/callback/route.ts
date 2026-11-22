@@ -67,6 +67,7 @@ export async function GET(req: NextRequest) {
             externalRefreshToken: tokens.refreshToken,
             externalTokenExpiresAt: tokens.expiresAt,
             needsReconnect: false,
+            connectedAt: new Date(),
             currency: tlAccount.currency,
           })
           .where(eq(accounts.id, dbAccountId));
@@ -88,6 +89,7 @@ export async function GET(req: NextRequest) {
             externalRefreshToken: tokens.refreshToken,
             externalTokenExpiresAt: tokens.expiresAt,
             lastSyncedAt: new Date(),
+            connectedAt: new Date(),
           })
           .returning({ id: accounts.id });
 

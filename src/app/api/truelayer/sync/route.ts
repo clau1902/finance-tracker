@@ -38,6 +38,8 @@ export async function POST(req: NextRequest) {
       externalAccessToken: account.externalAccessToken,
       externalRefreshToken: account.externalRefreshToken,
       externalTokenExpiresAt: account.externalTokenExpiresAt,
+      connectedAt: account.connectedAt,
+      lastSyncedAt: account.lastSyncedAt,
     });
 
     if (outcome.status === "needs_reconnect") {

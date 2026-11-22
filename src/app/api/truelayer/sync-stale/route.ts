@@ -48,6 +48,8 @@ export async function POST(req: NextRequest) {
         externalAccessToken: account.externalAccessToken,
         externalRefreshToken: account.externalRefreshToken,
         externalTokenExpiresAt: account.externalTokenExpiresAt,
+        connectedAt: account.connectedAt,
+        lastSyncedAt: account.lastSyncedAt,
       });
       if (outcome.status === "ok") imported += outcome.imported;
       else if (outcome.status === "needs_reconnect") needsReconnect.push({ id: account.id, name: account.name });

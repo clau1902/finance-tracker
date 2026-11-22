@@ -12,6 +12,15 @@ export async function register() {
   try {
     await migrate(db, { migrationsFolder });
     console.log("[db] Migrations applied successfully");
+
+    // Drop bank credentials that outlived our own limits (non-fatal).
+    try {
+      const { purgeExpiredBankCredentials } = await import("@/lib/bank-sync");
+      const purged = await purgeExpiredBankCredentials();
+      if (purged > 0) console.log(`[bank] Removed expired credentials for ${purged} account(s)`);
+    } catch (err) {
+      console.error("[bank] Credential cleanup failed:", err);
+    }
   } catch (err) {
     console.error("[db] Migration failed:", err);
     throw err;

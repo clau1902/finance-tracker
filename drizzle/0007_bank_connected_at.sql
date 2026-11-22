@@ -1,0 +1,1 @@
+ALTER TABLE "accounts" ADD COLUMN "bank_connected_at" timestamp;
