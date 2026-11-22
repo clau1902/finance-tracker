@@ -47,6 +47,12 @@ export const budgetSchema = z.object({
   year: z.number().int().min(2000).max(2100),
 });
 
+/** Copy the previous month's budgets into the given month. */
+export const copyBudgetsSchema = z.object({
+  month: z.number().int().min(1).max(12),
+  year: z.number().int().min(2000).max(2100),
+});
+
 export const categorySchema = z.object({
   name: z.string().min(1).max(100),
   type: z.enum(["income", "expense"]),

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
-import { Plus, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Trash2, CalendarClock } from "lucide-react";
+import { Plus, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Trash2, CalendarClock, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -35,6 +35,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatCurrency } from "@/lib/format";
+import { previousPeriod } from "@/lib/budget-months";
 import { Skeleton } from "@/components/ui/skeleton";
 
 interface Budget {
@@ -69,6 +70,7 @@ export function BudgetsContent() {
   const [form, setForm] = useState({ categoryId: "", amount: "" });
   const [saving, setSaving] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [copying, setCopying] = useState(false);
 
   const fetchBudgets = useCallback(async (month = viewMonth, year = viewYear) => {
     setLoading(true);
@@ -148,6 +150,38 @@ export function BudgetsContent() {
     }
   };
 
+  const prev = previousPeriod({ month: viewMonth, year: viewYear });
+  const prevLabel = `${MONTH_NAMES[prev.month - 1]}${prev.year !== viewYear ? ` ${prev.year}` : ""}`;
+
+  const handleCopyPrevious = async () => {
+    setCopying(true);
+    try {
+      const res = await fetch("/api/budgets/copy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ month: viewMonth, year: viewYear }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error ?? "Failed to copy budgets");
+        return;
+      }
+      const plural = (n: number) => `${n} ${n === 1 ? "budget" : "budgets"}`;
+      if (data.sourceCount === 0) {
+        toast.info(`No budgets in ${prevLabel} to copy`);
+      } else if (data.copied === 0) {
+        toast.info(`All ${prevLabel} budgets already exist here`);
+      } else if (data.skipped > 0) {
+        toast.success(`Copied ${plural(data.copied)} from ${prevLabel} (${data.skipped} already existed)`);
+      } else {
+        toast.success(`Copied ${plural(data.copied)} from ${prevLabel}`);
+      }
+      fetchBudgets();
+    } finally {
+      setCopying(false);
+    }
+  };
+
   const handleDelete = async () => {
     if (deleteId === null) return;
     const res = await fetch(`/api/budgets/${deleteId}`, { method: "DELETE" });
@@ -185,6 +219,11 @@ export function BudgetsContent() {
             </button>
           </div>
         </div>
+        <div className="flex items-center gap-2">
+        <Button variant="outline" className="gap-2" onClick={handleCopyPrevious} disabled={copying}>
+          <Copy className="w-4 h-4" />
+          {copying ? "Copying..." : `Copy ${prevLabel}'s budgets`}
+        </Button>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
             <Button className="gap-2">
@@ -233,6 +272,7 @@ export function BudgetsContent() {
             </form>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       {/* Overall summary */}
@@ -326,6 +366,10 @@ export function BudgetsContent() {
           </div>
           <p className="font-medium">No budgets for this month</p>
           <p className="text-sm mt-1">Add a budget to start tracking your spending</p>
+          <Button variant="outline" className="gap-2 mt-4" onClick={handleCopyPrevious} disabled={copying}>
+            <Copy className="w-4 h-4" />
+            Start from {prevLabel}&apos;s budgets
+          </Button>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
