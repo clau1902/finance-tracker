@@ -118,12 +118,12 @@ function SidebarNav({
           onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
           className="flex w-full items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors"
         >
-          {theme === "dark" ? (
-            <Sun className="w-4 h-4 flex-shrink-0" />
-          ) : (
-            <Moon className="w-4 h-4 flex-shrink-0" />
-          )}
-          {theme === "dark" ? "Light mode" : "Dark mode"}
+          {/* Icon and label follow the `dark` class on <html> (set before hydration), not React
+              state, so the server and client render the same markup. */}
+          <Moon className="w-4 h-4 flex-shrink-0 dark:hidden" />
+          <Sun className="w-4 h-4 flex-shrink-0 hidden dark:block" />
+          <span className="dark:hidden">Dark mode</span>
+          <span className="hidden dark:inline">Light mode</span>
         </button>
         <button
           onClick={() => signOut({ callbackUrl: "/auth/signin" })}
@@ -140,7 +140,7 @@ function SidebarNav({
 export function Sidebar() {
   const pathname = usePathname();
   const { data: session } = useSession();
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [budgetAlert, setBudgetAlert] = useState<BudgetAlert>({ over: 0, warning: 0 });
 
@@ -171,7 +171,7 @@ export function Sidebar() {
   const navProps = {
     pathname,
     session,
-    theme,
+    theme: resolvedTheme,
     setTheme,
     budgetAlert,
   };

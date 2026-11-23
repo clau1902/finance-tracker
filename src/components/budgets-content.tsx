@@ -198,8 +198,8 @@ export function BudgetsContent() {
 
   return (
     <div className="p-6 space-y-5">
-      {/* Header */}
-      <div className="flex items-center justify-between">
+      {/* Header: wraps on narrow screens so the action buttons stay reachable */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Budgets</h1>
           <div className="flex items-center gap-1 mt-1">
@@ -221,7 +221,7 @@ export function BudgetsContent() {
             </button>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" className="gap-2" onClick={handleCopyPrevious} disabled={copying}>
           <Copy className="w-4 h-4" />
           {copying ? "Copying..." : `Copy ${prevLabel}'s budgets`}

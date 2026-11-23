@@ -47,6 +47,16 @@ function getKey(): Buffer {
   return key;
 }
 
+/**
+ * Throws SecretConfigError unless BANK_TOKEN_KEY is present and valid. Call this
+ * before anything that would send a bank a one-time code or rotate a refresh
+ * token, so a missing key is caught before the bank has handed out credentials
+ * the app could then fail to store.
+ */
+export function assertSecretKeyConfigured(): void {
+  getKey();
+}
+
 export function isEncrypted(value: string): boolean {
   return value.startsWith(PREFIX);
 }

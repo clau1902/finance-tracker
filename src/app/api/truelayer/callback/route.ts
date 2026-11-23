@@ -12,7 +12,7 @@ import { db } from "@/lib/db";
 import { accounts } from "@/lib/schema";
 import { and, eq } from "drizzle-orm";
 import { importBankTransactions } from "@/lib/bank-import";
-import { encryptSecret } from "@/lib/secret-box";
+import { assertSecretKeyConfigured, encryptSecret } from "@/lib/secret-box";
 
 export async function GET(req: NextRequest) {
   const origin = process.env.AUTH_URL?.replace(/\/$/, "") ?? new URL(req.url).origin;
@@ -31,6 +31,9 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    // Exchanging the code consumes it at the bank, so make sure we can store the tokens first.
+    assertSecretKeyConfigured();
+
     const redirectUri = `${origin}/api/truelayer/callback`;
 
     const tokens = await exchangeCode(

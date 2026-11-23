@@ -350,20 +350,20 @@ export function TransactionsContent() {
           })}
         </div>
       ) : (
-        <div className="grid grid-cols-3 gap-3">
-          <div className="bg-emerald-50 border border-emerald-200/60 rounded-xl p-3.5">
-            <p className="text-xs text-emerald-700 font-medium">Total Income</p>
-            <p className="text-lg font-semibold text-emerald-700 mt-0.5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="min-w-0 bg-emerald-50 border border-emerald-200/60 rounded-xl p-3.5 dark:bg-emerald-950/40 dark:border-emerald-900/50">
+            <p className="text-xs text-emerald-700 font-medium dark:text-emerald-400">Total Income</p>
+            <p className="text-lg font-semibold text-emerald-700 mt-0.5 dark:text-emerald-400">
               +{formatCurrency(totalIncome, currencies[0] ?? "USD")}
             </p>
           </div>
-          <div className="bg-rose-50 border border-rose-200/60 rounded-xl p-3.5">
-            <p className="text-xs text-rose-600 font-medium">Total Expenses</p>
-            <p className="text-lg font-semibold text-rose-600 mt-0.5">
+          <div className="min-w-0 bg-rose-50 border border-rose-200/60 rounded-xl p-3.5 dark:bg-rose-950/40 dark:border-rose-900/50">
+            <p className="text-xs text-rose-600 font-medium dark:text-rose-400">Total Expenses</p>
+            <p className="text-lg font-semibold text-rose-600 mt-0.5 dark:text-rose-400">
               -{formatCurrency(totalExpense, currencies[0] ?? "USD")}
             </p>
           </div>
-          <div className="bg-secondary border border-border/60 rounded-xl p-3.5">
+          <div className="min-w-0 bg-secondary border border-border/60 rounded-xl p-3.5">
             <p className="text-xs text-muted-foreground font-medium">Net</p>
             <p
               className={`text-lg font-semibold mt-0.5 ${

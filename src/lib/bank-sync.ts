@@ -4,6 +4,7 @@ import {
   decryptSecret,
   encryptSecret,
   isEncrypted,
+  assertSecretKeyConfigured,
   SecretConfigError,
   SecretDecryptionError,
 } from "@/lib/secret-box";
@@ -84,6 +85,10 @@ async function runSync(account: SyncableAccount): Promise<SyncOutcome> {
   let accessToken: string | null;
   let refreshToken: string | null;
   try {
+    // Any sync may end by storing new tokens, which are always encrypted. Check the key
+    // first: a refresh that succeeds at the bank but can't be stored would lose the
+    // rotated refresh token and force the user to reconnect.
+    assertSecretKeyConfigured();
     accessToken = account.externalAccessToken ? decryptSecret(account.externalAccessToken, "access") : null;
     refreshToken = account.externalRefreshToken ? decryptSecret(account.externalRefreshToken, "refresh") : null;
   } catch (err) {

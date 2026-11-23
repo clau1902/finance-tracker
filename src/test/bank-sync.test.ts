@@ -318,6 +318,22 @@ describe("encrypted credentials", () => {
   });
 });
 
+describe("missing key with legacy plaintext tokens", () => {
+  it("does not contact the bank at all, so a rotated refresh token can't be lost", async () => {
+    delete process.env.BANK_TOKEN_KEY;
+
+    // Plaintext tokens decrypt fine without a key, but the new ones couldn't be stored.
+    const out = await syncBankAccount(
+      account({ externalAccessToken: "plain-access", externalRefreshToken: "plain-refresh", externalTokenExpiresAt: new Date(0) })
+    );
+
+    expect(out.status).toBe("error");
+    expect(h.refreshAccessToken).not.toHaveBeenCalled();
+    expect(h.getBalance).not.toHaveBeenCalled();
+    expect(h.updates).toEqual([]);
+  });
+});
+
 describe("encryptLegacyBankCredentials", () => {
   it("encrypts plaintext tokens and skips values that are already encrypted", async () => {
     h.selectRows = [
