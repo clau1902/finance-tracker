@@ -126,7 +126,7 @@ export function AddTransactionDialog({
         body: JSON.stringify({
           ...form,
           amount: parseFloat(form.amount),
-          categoryId: form.categoryId || null,
+          categoryId: form.categoryId ? parseInt(form.categoryId) : null,
           accountId: parseInt(form.accountId),
         }),
       });
