@@ -367,7 +367,7 @@ export function TransactionsContent() {
             <p className="text-xs text-muted-foreground font-medium">Net</p>
             <p
               className={`text-lg font-semibold mt-0.5 ${
-                totalIncome - totalExpense >= 0 ? "text-emerald-700" : "text-rose-600"
+                totalIncome - totalExpense >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
               }`}
             >
               {totalIncome - totalExpense >= 0 ? "+" : ""}
