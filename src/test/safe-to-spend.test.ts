@@ -70,4 +70,42 @@ describe("computeSafeToSpend", () => {
     expect(r.hasBudgets).toBe(false);
     expect(r.leftToSpend).toBe(0);
   });
+
+  describe("upcoming bills", () => {
+    const budgets = [
+      { categoryId: 1, limit: 1000, spent: 0 }, // rent budget, room 1000
+      { categoryId: 2, limit: 200, spent: 50 }, // room 150
+    ];
+
+    it("sets bills aside from the budget they belong to", () => {
+      const r = computeSafeToSpend({ budgets, unbudgetedSpent: 0, upcomingBills: [{ categoryId: 1, amount: 900 }], now: NOV_23 });
+      expect(r.reservedForBills).toBe(900);
+      expect(r.leftToSpend).toBe(250); // 100 + 150
+      expect(r.perDay).toBe(31.25);
+    });
+
+    it("never reserves more than the room that budget has left", () => {
+      const r = computeSafeToSpend({ budgets, unbudgetedSpent: 0, upcomingBills: [{ categoryId: 2, amount: 500 }], now: NOV_23 });
+      expect(r.reservedForBills).toBe(150);
+      expect(r.leftToSpend).toBe(1000);
+    });
+
+    it("adds up several bills in one category", () => {
+      const r = computeSafeToSpend({ budgets, unbudgetedSpent: 0, upcomingBills: [{ categoryId: 2, amount: 40 }, { categoryId: 2, amount: 60 }], now: NOV_23 });
+      expect(r.reservedForBills).toBe(100);
+    });
+
+    it("reports bills in categories with no budget without deducting them", () => {
+      const r = computeSafeToSpend({ budgets, unbudgetedSpent: 0, upcomingBills: [{ categoryId: 9, amount: 70 }, { categoryId: null, amount: 30 }], now: NOV_23 });
+      expect(r.upcomingUnbudgeted).toBe(100);
+      expect(r.reservedForBills).toBe(0);
+      expect(r.leftToSpend).toBe(1150);
+    });
+
+    it("does not reserve against an over-limit category", () => {
+      const r = computeSafeToSpend({ budgets: [{ categoryId: 1, limit: 100, spent: 150 }], unbudgetedSpent: 0, upcomingBills: [{ categoryId: 1, amount: 80 }], now: NOV_23 });
+      expect(r.reservedForBills).toBe(0);
+      expect(r.leftToSpend).toBe(0);
+    });
+  });
 });

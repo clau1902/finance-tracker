@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   unbudgeted: 0,
   unbudgetedArgs: null as unknown[] | null,
   authed: true,
+  recurring: [] as unknown[],
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -20,12 +21,15 @@ vi.mock("@/lib/budget-spend", () => ({
   getUnbudgetedSpend: async (...args: unknown[]) => ((h.unbudgetedArgs = args), h.unbudgeted),
 }));
 
+vi.mock("@/lib/recurring-data", () => ({ getRecurringPayments: async () => h.recurring }));
+
 import { GET } from "@/app/api/budgets/safe-to-spend/route";
 
 beforeEach(() => {
   h.authed = true;
   h.unbudgeted = 0;
   h.unbudgetedArgs = null;
+  h.recurring = [];
   vi.useFakeTimers();
   vi.setSystemTime(new Date(2026, 10, 23, 12));
 });
@@ -56,6 +60,26 @@ describe("GET /api/budgets/safe-to-spend", () => {
   it("reports no budgets when there are none", async () => {
     h.rows = [];
     expect(await (await GET()).json()).toMatchObject({ hasBudgets: false, leftToSpend: 0 });
+  });
+
+  it("sets aside recurring bills due before month end, but not ones already paid or next month", async () => {
+    h.rows = [{ id: 1, categoryId: 10, amount: "1000.00", spent: 200 }];
+    const bill = (name: string, nextDate: string, amount: number, over: object = {}) => ({
+      key: name, name, type: "expense", currency: "EUR", frequency: "monthly", amount, amountVaries: false,
+      categoryId: 10, categoryName: "Rent", occurrences: 4, lastDate: "2026-10-01", nextDate, status: "on-track", ...over,
+    });
+    h.recurring = [
+      bill("Rent", "2026-11-28", 500), // due in 5 days, counts
+      bill("Gym", "2026-12-02", 40), // next month, ignored
+      bill("Old", "2026-11-05", 99, { status: "late" }), // overdue, not predicted
+      bill("Salary", "2026-11-25", 3000, { type: "income" }), // income, ignored
+    ];
+
+    const body = await (await GET()).json();
+
+    expect(body.reservedForBills).toBe(500);
+    expect(body.leftToSpend).toBe(300); // 800 of room minus the 500 rent
+    expect(body.perDay).toBe(37.5);
   });
 
   it("requires a signed-in user", async () => {

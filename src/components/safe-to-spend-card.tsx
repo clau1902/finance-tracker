@@ -64,11 +64,16 @@ export function SafeToSpendCard({ currency = "USD" }: { currency?: string }) {
                   <span className="text-sm font-normal text-muted-foreground"> / day</span>
                 </p>
                 <p className="mt-1 text-sm text-muted-foreground" data-testid="safe-detail">
-                  {money(data.leftToSpend)} left across your budgets for the next {data.daysLeft}{" "}
+                  {money(data.leftToSpend)} left across your budgets{data.reservedForBills > 0 ? " after bills" : ""} for the next {data.daysLeft}{" "}
                   {data.daysLeft === 1 ? "day" : "days"}
                   {data.daysLeft > 1 && <> · about {money(data.next7Days)} over the next {Math.min(7, data.daysLeft)} days</>}
                 </p>
               </>
+            )}
+            {data.reservedForBills > 0 && (
+              <p className="mt-1 text-xs text-muted-foreground" data-testid="safe-reserved">
+                {money(data.reservedForBills)} already set aside for bills due before month end
+              </p>
             )}
             {data.overBy > 0 && (
               <p className="mt-1 text-xs text-rose-500" data-testid="safe-over">

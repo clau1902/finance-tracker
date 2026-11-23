@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { applyRateLimit, requireAuth } from "@/lib/api";
 import { getBudgetsWithSpent, getUnbudgetedSpend } from "@/lib/budget-spend";
 import { computeSafeToSpend } from "@/lib/safe-to-spend";
+import { getRecurringPayments } from "@/lib/recurring-data";
+import { upcomingDates } from "@/lib/recurring";
 
 /** How much of this month's budgets is still free to spend, per day and for the next week. */
 export async function GET() {
@@ -24,9 +26,18 @@ export async function GET() {
       rows.map((b) => b.categoryId)
     );
 
+    // Recurring bills still to come between today and the end of the month.
+    const today = new Date(Date.UTC(year, now.getMonth(), now.getDate()));
+    const monthEnd = new Date(Date.UTC(year, month, 0));
+    const recurring = await getRecurringPayments(userId!, now);
+    const upcomingBills = recurring
+      .filter((p) => p.type === "expense")
+      .flatMap((p) => upcomingDates(p, today, monthEnd).map(() => ({ categoryId: p.categoryId, amount: p.amount })));
+
     const result = computeSafeToSpend({
-      budgets: rows.map((b) => ({ limit: parseFloat(String(b.amount)), spent: b.spent })),
+      budgets: rows.map((b) => ({ categoryId: b.categoryId, limit: parseFloat(String(b.amount)), spent: b.spent })),
       unbudgetedSpent,
+      upcomingBills,
       now,
     });
     return NextResponse.json({ month, year, ...result });

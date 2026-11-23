@@ -53,6 +53,13 @@ describe("SafeToSpendCard", () => {
     expect((await screen.findByTestId("safe-unbudgeted")).textContent).toMatch(/42\.00 spent.*no budget/);
   });
 
+  it("says how much is already set aside for bills", async () => {
+    payload = { ...base, reservedForBills: 900 };
+    render(<SafeToSpendCard />);
+    expect((await screen.findByTestId("safe-reserved")).textContent).toMatch(/900\.00 already set aside for bills/);
+    expect(screen.getByTestId("safe-detail").textContent).toMatch(/after bills/);
+  });
+
   it("invites the user to create budgets when there are none", async () => {
     payload = { ...base, hasBudgets: false };
     render(<SafeToSpendCard />);
