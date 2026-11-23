@@ -113,6 +113,11 @@ export function AddTransactionDialog({
     e.preventDefault();
     if (!form.description || !form.amount || !form.accountId) return;
 
+    if (Math.abs(parseFloat(form.amount) * 100 - Math.round(parseFloat(form.amount) * 100)) > 1e-6) {
+      toast.error("Amount can have at most 2 decimal places");
+      return;
+    }
+
     setLoading(true);
     try {
       const url = isEditing

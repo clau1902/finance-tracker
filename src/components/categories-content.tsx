@@ -277,7 +277,7 @@ export function CategoriesContent() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete &ldquo;{deleteCategory?.name}&rdquo;?</AlertDialogTitle>
             <AlertDialogDescription>
-              Transactions using this category will become uncategorized. This cannot be undone.
+              Transactions using this category will become uncategorized, and any budgets for it and remembered merchant rules will be deleted. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

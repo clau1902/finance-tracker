@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { transactions, accounts, categories } from "@/lib/schema";
+import { categoryFitsType, categoryMismatchMessage } from "@/lib/transaction-rules";
 import { eq, desc, and, gte, lte, sql, ilike, or } from "drizzle-orm";
 import { hiddenAccountSecrets } from "@/lib/account-columns";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
@@ -107,11 +108,17 @@ export async function POST(req: NextRequest) {
     // Verify the category belongs to this user (if provided)
     if (categoryId) {
       const [cat] = await db
-        .select({ id: categories.id })
+        .select({ id: categories.id, name: categories.name, type: categories.type })
         .from(categories)
         .where(and(eq(categories.id, categoryId), eq(categories.userId, userId!)));
       if (!cat) {
         return NextResponse.json({ error: "Category not found" }, { status: 404 });
+      }
+      if (!categoryFitsType(cat, type)) {
+        return NextResponse.json(
+          { error: categoryMismatchMessage(cat, type) },
+          { status: 400 }
+        );
       }
     }
 

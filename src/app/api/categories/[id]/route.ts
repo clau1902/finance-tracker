@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseId } from "@/lib/params";
 import { db } from "@/lib/db";
-import { categories, transactions } from "@/lib/schema";
+import { budgets, categories, transactions } from "@/lib/schema";
 import { eq, and } from "drizzle-orm";
 import { requireAuth, validateOrigin } from "@/lib/api";
 import { categoryPatchSchema } from "@/lib/validate";
@@ -71,21 +71,34 @@ export async function DELETE(
     const catId = parseId(id);
     if (catId === null) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
-    const [existing] = await db
-      .select()
-      .from(categories)
-      .where(and(eq(categories.id, catId), eq(categories.userId, userId!)));
-    if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    // All-or-nothing: a failure part-way must not leave transactions uncategorized
+    // while the category (and its budgets) still exist.
+    const removedBudgets = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: categories.id })
+        .from(categories)
+        .where(and(eq(categories.id, catId), eq(categories.userId, userId!)));
+      if (!existing) return null;
 
-    // Unlink transactions before deleting
-    await db
-      .update(transactions)
-      .set({ categoryId: null })
-      .where(and(eq(transactions.userId, userId!), eq(transactions.categoryId, catId)));
+      // A budget for a category that no longer exists means nothing, and its
+      // foreign key would otherwise block the delete with a 500.
+      const gone = await tx
+        .delete(budgets)
+        .where(and(eq(budgets.userId, userId!), eq(budgets.categoryId, catId)))
+        .returning({ id: budgets.id });
 
-    await db.delete(categories).where(eq(categories.id, catId));
+      await tx
+        .update(transactions)
+        .set({ categoryId: null })
+        .where(and(eq(transactions.userId, userId!), eq(transactions.categoryId, catId)));
 
-    return NextResponse.json({ success: true });
+      // Remembered merchant rules for this category are removed by ON DELETE CASCADE.
+      await tx.delete(categories).where(eq(categories.id, catId));
+      return gone.length;
+    });
+    if (removedBudgets === null) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+    return NextResponse.json({ success: true, budgetsRemoved: removedBudgets });
   } catch (err) {
     console.error(err);
     return NextResponse.json({ error: "Failed to delete category" }, { status: 500 });

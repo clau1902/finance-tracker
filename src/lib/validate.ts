@@ -1,8 +1,17 @@
 import { z } from "zod";
 
+/** True when `n` has at most 2 decimal places (tolerating float representation error). */
+export function hasAtMostTwoDecimals(n: number): boolean {
+  return Number.isFinite(n) && Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
+}
+
+const MONEY_MESSAGE = "Amount can have at most 2 decimal places";
+const money = (max: number) => z.number().max(max).refine(hasAtMostTwoDecimals, MONEY_MESSAGE);
+const positiveMoney = (max: number) => z.number().positive().max(max).refine(hasAtMostTwoDecimals, MONEY_MESSAGE);
+
 export const transactionSchema = z.object({
   description: z.string().min(1).max(200),
-  amount: z.number().positive().max(999_999_999),
+  amount: positiveMoney(999_999_999),
   type: z.enum(["income", "expense", "transfer"]),
   accountId: z.number().int().positive(),
   categoryId: z.number().int().positive().nullable().optional(),
@@ -12,7 +21,7 @@ export const transactionSchema = z.object({
 
 export const transactionPatchSchema = z.object({
   description: z.string().min(1).max(200).optional(),
-  amount: z.number().positive().max(999_999_999).optional(),
+  amount: positiveMoney(999_999_999).optional(),
   type: z.enum(["income", "expense", "transfer"]).optional(),
   accountId: z.number().int().positive().optional(),
   categoryId: z.number().int().positive().nullable().optional(),
@@ -23,7 +32,7 @@ export const transactionPatchSchema = z.object({
 export const accountSchema = z.object({
   name: z.string().min(1).max(100),
   type: z.enum(["checking", "savings", "credit", "investment"]),
-  balance: z.number().max(999_999_999).optional().default(0),
+  balance: money(999_999_999).optional().default(0),
   color: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
@@ -42,7 +51,7 @@ export const accountPatchSchema = z.object({
 
 export const budgetSchema = z.object({
   categoryId: z.number().int().positive(),
-  amount: z.number().positive().max(999_999_999),
+  amount: positiveMoney(999_999_999),
   month: z.number().int().min(1).max(12),
   year: z.number().int().min(2000).max(2100),
 });

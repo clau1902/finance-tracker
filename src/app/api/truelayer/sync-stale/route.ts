@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { accounts } from "@/lib/schema";
 import { applyRateLimit, requireAuth, validateOrigin } from "@/lib/api";
 import { syncBankAccount } from "@/lib/bank-sync";
+import { isBackedOff, recordSyncFailure, recordSyncSuccess } from "@/lib/sync-backoff";
 
 /** Accounts synced more recently than this are left alone. */
 export const STALE_AFTER_MS = 30 * 60 * 1000;
@@ -33,9 +34,12 @@ export async function POST(req: NextRequest) {
 
     const needsReconnect = linked.filter((a) => a.needsReconnect).map((a) => ({ id: a.id, name: a.name }));
     const cutoff = Date.now() - STALE_AFTER_MS;
-    const stale = linked
-      .filter((a) => !a.needsReconnect && (!a.lastSyncedAt || a.lastSyncedAt.getTime() < cutoff))
-      .slice(0, MAX_ACCOUNTS_PER_CALL);
+    const due = linked.filter(
+      (a) => !a.needsReconnect && (!a.lastSyncedAt || a.lastSyncedAt.getTime() < cutoff)
+    );
+    // Accounts whose last attempts failed wait longer before the next automatic try.
+    const stale = due.filter((a) => !isBackedOff(a.id)).slice(0, MAX_ACCOUNTS_PER_CALL);
+    const backedOff = due.length - due.filter((a) => !isBackedOff(a.id)).length;
 
     let imported = 0;
     let failed = 0;
@@ -51,12 +55,19 @@ export async function POST(req: NextRequest) {
         connectedAt: account.connectedAt,
         lastSyncedAt: account.lastSyncedAt,
       });
-      if (outcome.status === "ok") imported += outcome.imported;
-      else if (outcome.status === "needs_reconnect") needsReconnect.push({ id: account.id, name: account.name });
-      else failed++;
+      if (outcome.status === "ok") {
+        imported += outcome.imported;
+        recordSyncSuccess(account.id);
+      } else if (outcome.status === "needs_reconnect") {
+        needsReconnect.push({ id: account.id, name: account.name });
+        recordSyncSuccess(account.id); // the reconnect banner takes over; nothing to back off from
+      } else {
+        failed++;
+        recordSyncFailure(account.id);
+      }
     }
 
-    return NextResponse.json({ synced: stale.length - failed, imported, failed, needsReconnect });
+    return NextResponse.json({ synced: stale.length - failed, imported, failed, backedOff, needsReconnect });
   } catch (err) {
     console.error(err);
     return NextResponse.json({ error: "Sync failed" }, { status: 500 });

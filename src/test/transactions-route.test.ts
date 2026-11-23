@@ -148,7 +148,7 @@ describe("PATCH: re-categorizing teaches the app", () => {
   it("remembers the merchant and reports how many similar transactions were re-filed", async () => {
     state.selects = [
       [existing], // the transaction (no category yet)
-      [{ id: 3, name: "Groceries" }], // the new category
+      [{ id: 3, name: "Groceries", type: "expense" }], // the new category
       [{ externalAccountId: null }], // account
       [{ id: 9 }], // Uncategorized category
       [{ id: 11, description: "Groceries" }, { id: 12, description: "Other shop" }], // candidates
@@ -162,7 +162,7 @@ describe("PATCH: re-categorizing teaches the app", () => {
   });
 
   it("does not remember anything when moving a transaction to Uncategorized", async () => {
-    state.selects = [[existing], [{ id: 9, name: "Uncategorized" }], [{ externalAccountId: null }]];
+    state.selects = [[existing], [{ id: 9, name: "Uncategorized", type: "expense" }], [{ externalAccountId: null }]];
     state.updatedRow = { ...existing, categoryId: 9 };
     const res = await patch({ categoryId: 9 });
 
@@ -195,5 +195,59 @@ describe("DELETE /api/transactions/[id]", () => {
 
     expect(res.status).toBe(200);
     expect(state.writes).toEqual(["delete:transactions"]);
+  });
+});
+
+describe("PATCH: category must fit the transaction type", () => {
+  const salary = { id: 4, name: "Salary", type: "income" };
+  const groceries = { id: 3, name: "Groceries", type: "expense" };
+
+  it("rejects an income category on an expense, without writing anything", async () => {
+    state.selects = [[existing], [salary]];
+    const res = await patch({ categoryId: 4 });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('"Salary" is an income category and cannot be used on an expense transaction');
+    expect(state.writes).toEqual([]);
+  });
+
+  it("rejects turning an expense into income while it keeps an expense category", async () => {
+    state.selects = [[{ ...existing, categoryId: 3 }], [groceries]];
+    const res = await patch({ type: "income" });
+
+    expect(res.status).toBe(400);
+    expect(state.writes).toEqual([]);
+  });
+
+  it("allows changing the type together with a matching category", async () => {
+    state.selects = [[{ ...existing, categoryId: 3 }], [salary], [{ externalAccountId: null }], [{ id: 9 }], []];
+    state.updatedRow = { ...existing, type: "income", categoryId: 4 };
+    const res = await patch({ type: "income", categoryId: 4 });
+
+    expect(res.status).toBe(200);
+  });
+
+  it("does not re-check the category when an unrelated field changes, so old mismatched rows stay editable", async () => {
+    // An income transaction that a bank import filed under the expense-typed "Uncategorized".
+    const old = { ...existing, type: "income", categoryId: 9 };
+    state.selects = [[old], [{ externalAccountId: null }]];
+    state.updatedRow = { ...old, notes: "hello" };
+    const res = await patch({ notes: "hello" });
+
+    expect(res.status).toBe(200);
+  });
+
+  it("allows Uncategorized on any type, because bank imports use it for income too", async () => {
+    state.selects = [[{ ...existing, type: "income" }], [{ id: 9, name: "Uncategorized", type: "expense" }], [{ externalAccountId: null }]];
+    state.updatedRow = { ...existing, type: "income", categoryId: 9 };
+    const res = await patch({ categoryId: 9 });
+
+    expect(res.status).toBe(200);
+  });
+
+  it("lets a transfer use any category", async () => {
+    state.selects = [[{ ...existing, type: "transfer" }], [salary], [{ externalAccountId: null }]];
+    state.updatedRow = { ...existing, type: "transfer", categoryId: 4 };
+    expect((await patch({ categoryId: 4 })).status).toBe(200);
   });
 });

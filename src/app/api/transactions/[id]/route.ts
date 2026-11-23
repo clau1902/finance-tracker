@@ -8,6 +8,7 @@ import { transactionPatchSchema } from "@/lib/validate";
 import { balanceEffect, type TransactionType } from "@/lib/balance";
 import { parseDate } from "@/lib/dates";
 import { rememberMerchantCategory } from "@/lib/bank-import";
+import { categoryFitsType, categoryMismatchMessage } from "@/lib/transaction-rules";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -134,14 +135,27 @@ export async function PATCH(
         if (!acct) return { status: 404, message: "Account not found" } as const;
       }
 
+      // The type and category this edit would leave the transaction with.
+      const finalType = (data.type ?? existing.type) as TransactionType;
+      const finalCategoryId = data.categoryId !== undefined ? data.categoryId : existing.categoryId;
+      const categoryChanged = data.categoryId != null && data.categoryId !== existing.categoryId;
+
       let newCategoryName: string | null = null;
-      if (data.categoryId != null && data.categoryId !== existing.categoryId) {
+      // Check whenever the category or the type changes, not when an unrelated field does,
+      // so old rows that already mix them can still have their notes or amount edited.
+      if (finalCategoryId != null && (categoryChanged || finalType !== existing.type)) {
         const [cat] = await tx
-          .select({ id: categories.id, name: categories.name })
+          .select({ id: categories.id, name: categories.name, type: categories.type })
           .from(categories)
-          .where(and(eq(categories.id, data.categoryId), eq(categories.userId, userId!)));
+          .where(and(eq(categories.id, finalCategoryId), eq(categories.userId, userId!)));
         if (!cat) return { status: 404, message: "Category not found" } as const;
-        newCategoryName = cat.name;
+        if (!categoryFitsType(cat, finalType)) {
+          return {
+            status: 400,
+            message: categoryMismatchMessage(cat, finalType),
+          } as const;
+        }
+        if (categoryChanged) newCategoryName = cat.name;
       }
 
       const oldExternalId = await getExternalAccountId(tx, existing.accountId);
