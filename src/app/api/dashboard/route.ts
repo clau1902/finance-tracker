@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { transactions, accounts, budgets } from "@/lib/schema";
 import { eq, sum, desc, gte, lte, and, count, lt } from "drizzle-orm";
 import { hiddenAccountSecrets } from "@/lib/account-columns";
+import { monthStartUTC, monthEndUTC } from "@/lib/dates";
 import { requireAuth, applyRateLimit } from "@/lib/api";
 import { getExchangeRates, sumConverted } from "@/lib/fx";
 
@@ -15,10 +16,10 @@ export async function GET(req: NextRequest) {
 
   try {
     const now = new Date();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const startOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-    const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+    const startOfMonth = monthStartUTC(now.getFullYear(), now.getMonth());
+    const startOfNextMonth = monthStartUTC(now.getFullYear(), now.getMonth() + 1);
+    const startOfLastMonth = monthStartUTC(now.getFullYear(), now.getMonth() - 1);
+    const endOfLastMonth = monthEndUTC(now.getFullYear(), now.getMonth() - 1);
 
     const allAccounts = await db
       .select()
@@ -123,8 +124,8 @@ export async function GET(req: NextRequest) {
     // Monthly trend — last 6 months (primary currency only)
     const monthlyTrend = [];
     for (let i = 5; i >= 0; i--) {
-      const mStart = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const mEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 0, 23, 59, 59, 999);
+      const mStart = monthStartUTC(now.getFullYear(), now.getMonth() - i);
+      const mEnd = monthEndUTC(now.getFullYear(), now.getMonth() - i);
 
       const [{ inc }] = await db
         .select({ inc: sum(transactions.amount) })

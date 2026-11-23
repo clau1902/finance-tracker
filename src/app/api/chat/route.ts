@@ -9,7 +9,7 @@ import { hiddenAccountSecrets } from "@/lib/account-columns";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { escapeLike } from "@/lib/params";
 import { getBudgetsWithSpent } from "@/lib/budget-spend";
-import { parseDate, parseRangeEnd } from "@/lib/dates";
+import { parseDate, parseRangeEnd, monthStartUTC, monthEndUTC } from "@/lib/dates";
 
 export const maxDuration = 30;
 
@@ -146,8 +146,8 @@ Keep responses under 200 words unless the user asks for more detail.`,
           year: z.number().describe("Year, e.g. 2026"),
         }),
         execute: async ({ month, year }) => {
-          const start = new Date(year, month - 1, 1);
-          const end = new Date(year, month, 0, 23, 59, 59, 999);
+          const start = monthStartUTC(year, month - 1);
+          const end = monthEndUTC(year, month - 1);
 
           const incomeRows = await db
             .select({ currency: accounts.currency, total: sum(transactions.amount) })

@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray, lt, sum } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { budgets, transactions } from "@/lib/schema";
+import { monthStartUTC } from "@/lib/dates";
 
 /**
  * The user's budgets for a month, each with how much has been spent in its
@@ -14,8 +15,8 @@ export async function getBudgetsWithSpent(userId: number, month: number, year: n
   });
   if (rows.length === 0) return [];
 
-  const start = new Date(year, month - 1, 1);
-  const nextStart = new Date(year, month, 1); // exclusive, so nothing falls in a gap at month end
+  const start = monthStartUTC(year, month - 1);
+  const nextStart = monthStartUTC(year, month); // exclusive, so nothing falls in a gap at month end
 
   const totals = await db
     .select({ categoryId: transactions.categoryId, total: sum(transactions.amount) })
