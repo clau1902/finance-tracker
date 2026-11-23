@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/select";
 import { formatCurrency } from "@/lib/format";
 import { previousPeriod } from "@/lib/budget-months";
+import { computePace } from "@/lib/budget-pace";
 import { Skeleton } from "@/components/ui/skeleton";
 
 interface Budget {
@@ -115,11 +116,12 @@ export function BudgetsContent() {
   const totalBudgeted = budgets.reduce((sum, b) => sum + parseFloat(b.amount), 0);
   const totalSpent = budgets.reduce((sum, b) => sum + b.spent, 0);
   const overallPct = totalBudgeted > 0 ? (totalSpent / totalBudgeted) * 100 : 0;
-  const overCount = budgets.filter((b) => b.spent > parseFloat(b.amount)).length;
-  const warnCount = budgets.filter((b) => {
-    const pct = parseFloat(b.amount) > 0 ? (b.spent / parseFloat(b.amount)) * 100 : 0;
-    return pct > 80 && pct <= 100;
-  }).length;
+  const levels = budgets.map(
+    (b) => computePace({ limit: parseFloat(b.amount), spent: b.spent, month: viewMonth, year: viewYear, now }).level
+  );
+  const overCount = levels.filter((l) => l === "over").length;
+  const warnCount = levels.filter((l) => l === "warning" || l === "projected_over").length;
+  const overallPace = computePace({ limit: totalBudgeted, spent: totalSpent, month: viewMonth, year: viewYear, now });
   const okCount = budgets.length - overCount - warnCount;
 
   const handleSave = async (e: React.FormEvent) => {
@@ -304,6 +306,11 @@ export function BudgetsContent() {
           <div className="flex items-center justify-between mt-3">
             <p className="text-xs text-muted-foreground flex items-center gap-1.5">
               {formatCurrency(Math.max(0, totalBudgeted - totalSpent))} remaining
+              {overallPace.projected !== null && (
+                <span data-testid="overall-pace" className={overallPace.projectedOverBy > 0 ? "text-amber-600" : "text-muted-foreground/70"}>
+                  · on pace for {formatCurrency(overallPace.projected)}
+                </span>
+              )}
               {daysLeftInMonth !== null && (
                 <span className="flex items-center gap-1 text-muted-foreground/70">
                   <CalendarClock className="w-3 h-3" />
@@ -375,9 +382,11 @@ export function BudgetsContent() {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {budgets.map((budget) => {
             const limit = parseFloat(budget.amount);
-            const pct = limit > 0 ? (budget.spent / limit) * 100 : 0;
-            const over = pct > 100;
-            const warn = pct > 80 && !over;
+            const pace = computePace({ limit, spent: budget.spent, month: viewMonth, year: viewYear, now });
+            const pct = pace.pct;
+            const over = pace.level === "over";
+            // "warn" covers both "close to the limit" and "on pace to exceed it"
+            const warn = pace.level === "warning" || pace.level === "projected_over";
 
             return (
               <Card key={budget.id} className="border-border/60 shadow-sm group">
@@ -452,6 +461,23 @@ export function BudgetsContent() {
                       {pct.toFixed(0)}%
                     </span>
                   </div>
+
+                  {pace.isCurrentMonth && !over && (pace.projected !== null || pace.dailyAllowance !== null) && (
+                    <p className="text-xs mt-1.5 text-muted-foreground" data-testid="pace">
+                      {pace.projected !== null && (
+                        <>
+                          On pace for {formatCurrency(pace.projected)}
+                          {pace.projectedOverBy > 0 && (
+                            <span className="text-amber-600 font-medium">
+                              {" "}(about {formatCurrency(pace.projectedOverBy)} over)
+                            </span>
+                          )}
+                        </>
+                      )}
+                      {pace.projected !== null && pace.dailyAllowance !== null && " · "}
+                      {pace.dailyAllowance !== null && `${formatCurrency(pace.dailyAllowance)}/day left`}
+                    </p>
+                  )}
                 </CardContent>
               </Card>
             );

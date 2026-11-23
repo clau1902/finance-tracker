@@ -34,6 +34,7 @@ export function BankSync() {
       const data: SyncResponse = await res.json();
       setNeedsReconnect(data.needsReconnect ?? []);
       if (data.imported > 0) {
+        window.dispatchEvent(new Event("finance:transactions-changed"));
         toast.success(
           `${data.imported} new ${data.imported === 1 ? "transaction" : "transactions"} from your bank`
         );

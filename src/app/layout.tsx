@@ -7,6 +7,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "next-themes";
 import { AiChat } from "@/components/ai-chat";
 import { BankSync } from "@/components/bank-sync";
+import { BudgetAlerts } from "@/components/budget-alerts";
 import { auth } from "@/auth";
 
 const geistSans = Geist({
@@ -45,6 +46,7 @@ export default async function RootLayout({
             {session && <Sidebar />}
             <main className="flex-1 overflow-y-auto pt-14 md:pt-0 min-w-0">
               {session && <BankSync />}
+              {session && <BudgetAlerts />}
               {children}
             </main>
           </div>

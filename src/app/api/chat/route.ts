@@ -3,11 +3,12 @@ import { streamText, tool, stepCountIs, convertToModelMessages, UIMessage } from
 import { anthropic } from "@ai-sdk/anthropic";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { transactions, accounts, budgets } from "@/lib/schema";
+import { transactions, accounts } from "@/lib/schema";
 import { eq, and, gte, lte, sum, desc, ilike } from "drizzle-orm";
 import { hiddenAccountSecrets } from "@/lib/account-columns";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { escapeLike } from "@/lib/params";
+import { getBudgetsWithSpent } from "@/lib/budget-spend";
 import { parseDate, parseRangeEnd } from "@/lib/dates";
 
 export const maxDuration = 30;
@@ -196,43 +197,17 @@ Keep responses under 200 words unless the user asks for more detail.`,
           year: z.number().describe("Year, e.g. 2026"),
         }),
         execute: async ({ month, year }) => {
-          const start = new Date(year, month - 1, 1);
-          const end = new Date(year, month, 0, 23, 59, 59, 999);
-
-          const budgetRows = await db.query.budgets.findMany({
-            where: and(
-              eq(budgets.userId, userId!),
-              eq(budgets.month, month),
-              eq(budgets.year, year)
-            ),
-            with: { category: true },
+          const rows = await getBudgetsWithSpent(userId!, month, year);
+          return rows.map((b) => {
+            const limit = parseFloat(String(b.amount));
+            return {
+              category: b.category.name,
+              limit,
+              spent: b.spent,
+              remaining: limit - b.spent,
+              overBudget: b.spent > limit,
+            };
           });
-
-          return Promise.all(
-            budgetRows.map(async (b) => {
-              const [{ total }] = await db
-                .select({ total: sum(transactions.amount) })
-                .from(transactions)
-                .where(
-                  and(
-                    eq(transactions.userId, userId!),
-                    eq(transactions.categoryId, b.categoryId),
-                    eq(transactions.type, "expense"),
-                    gte(transactions.date, start),
-                    lte(transactions.date, end)
-                  )
-                );
-              const limit = parseFloat(String(b.amount));
-              const spent = parseFloat(String(total || 0));
-              return {
-                category: b.category.name,
-                limit,
-                spent,
-                remaining: limit - spent,
-                overBudget: spent > limit,
-              };
-            })
-          );
         },
       }),
 

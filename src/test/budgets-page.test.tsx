@@ -87,3 +87,57 @@ describe("Budgets page: copy last month", () => {
     await waitFor(() => expect(copyCalls().length).toBe(1));
   });
 });
+
+describe("Budgets page: pace", () => {
+  const fixedNow = () => {
+    const d = new Date();
+    // mid-month so a projection is offered (needs 5+ days elapsed), in the current month
+    return new Date(d.getFullYear(), d.getMonth(), 20, 12);
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(fixedNow());
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const withBudget = (spent: number, amount = "300.00") => {
+    budgetsResponse = [
+      { id: 1, amount, spent, month, year, category: { id: 1, name: "Groceries", color: "#c49540", icon: "shopping-cart" } },
+    ];
+  };
+
+  it("shows the projected month-end and what can be spent per day", async () => {
+    withBudget(100);
+    render(<BudgetsContent />);
+
+    const pace = await screen.findByTestId("pace");
+    expect(pace.textContent).toContain("On pace for");
+    expect(pace.textContent).toContain("/day left");
+    expect(pace.textContent).not.toContain("over)");
+  });
+
+  it("calls out a projected overspend before the limit is reached", async () => {
+    withBudget(250, "300.00"); // 83% on day 20 -> warning, and projected well over
+    render(<BudgetsContent />);
+
+    const pace = await screen.findByTestId("pace");
+    expect(pace.textContent).toContain("over)");
+  });
+
+  it("shows no pace line once a budget is over its limit", async () => {
+    withBudget(400, "300.00");
+    render(<BudgetsContent />);
+
+    await screen.findByText(/over budget/);
+    expect(screen.queryByTestId("pace")).toBeNull();
+  });
+
+  it("shows an overall projection in the summary", async () => {
+    withBudget(100);
+    render(<BudgetsContent />);
+
+    const overall = await screen.findByTestId("overall-pace");
+    expect(overall.textContent).toContain("on pace for");
+  });
+});

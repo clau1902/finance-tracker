@@ -134,6 +134,7 @@ export function AddTransactionDialog({
       if (res.ok) {
         setOpen(false);
         toast.success(isEditing ? "Transaction updated" : "Transaction added");
+        window.dispatchEvent(new Event("finance:transactions-changed"));
         onSuccess?.();
       } else {
         const data = await res.json();

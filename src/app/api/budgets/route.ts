@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { budgets, transactions, categories } from "@/lib/schema";
-import { eq, and, sum, gte, lte } from "drizzle-orm";
+import { budgets, categories } from "@/lib/schema";
+import { eq, and } from "drizzle-orm";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { budgetSchema } from "@/lib/validate";
+import { getBudgetsWithSpent } from "@/lib/budget-spend";
 
 export async function GET(req: NextRequest) {
   const { userId, error } = await requireAuth();
@@ -24,35 +25,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Invalid month or year" }, { status: 400 });
     }
 
-    const budgetRows = await db.query.budgets.findMany({
-      where: and(
-        eq(budgets.userId, userId!),
-        eq(budgets.month, month),
-        eq(budgets.year, year)
-      ),
-      with: { category: true },
-    });
-
-    const startOfMonth = new Date(year, month - 1, 1);
-    const endOfMonth = new Date(year, month, 0, 23, 59, 59);
-
-    const result = await Promise.all(
-      budgetRows.map(async (budget) => {
-        const [{ total }] = await db
-          .select({ total: sum(transactions.amount) })
-          .from(transactions)
-          .where(
-            and(
-              eq(transactions.userId, userId!),
-              eq(transactions.categoryId, budget.categoryId),
-              eq(transactions.type, "expense"),
-              gte(transactions.date, startOfMonth),
-              lte(transactions.date, endOfMonth)
-            )
-          );
-        return { ...budget, spent: parseFloat(String(total || 0)) };
-      })
-    );
+    const result = await getBudgetsWithSpent(userId!, month, year);
 
     return NextResponse.json(result);
   } catch (err) {
