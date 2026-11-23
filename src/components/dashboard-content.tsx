@@ -33,6 +33,7 @@ import { AddTransactionDialog } from "@/components/add-transaction-dialog";
 import { OnboardingChecklist } from "@/components/onboarding-checklist";
 import { ConnectBankButton } from "@/components/connect-bank-button";
 import { CurrencySelector } from "@/components/currency-selector";
+import { SafeToSpendCard } from "@/components/safe-to-spend-card";
 import { useDisplayCurrency } from "@/hooks/useDisplayCurrency";
 import { formatCurrency } from "@/lib/format";
 
@@ -272,6 +273,8 @@ export function DashboardContent() {
         hasBudgets={data.hasBudgets}
         onAddTransaction={() => setTxDialogOpen(true)}
       />
+
+      <SafeToSpendCard currency={data.primaryCurrency} />
 
       {/* Summary Cards */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">

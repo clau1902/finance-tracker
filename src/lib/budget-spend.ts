@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lt, sum } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, not, or, sum } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { budgets, transactions } from "@/lib/schema";
 import { monthStartUTC } from "@/lib/dates";
@@ -34,4 +34,35 @@ export async function getBudgetsWithSpent(userId: number, month: number, year: n
 
   const spentByCategory = new Map(totals.map((t) => [t.categoryId, parseFloat(String(t.total ?? 0))]));
   return rows.map((b) => ({ ...b, spent: spentByCategory.get(b.categoryId) ?? 0 }));
+}
+
+/**
+ * Expense spending in a month that no budget covers (categories without a
+ * budget, plus uncategorized transactions). `budgetedCategoryIds` are the
+ * categories that do have a budget that month.
+ */
+export async function getUnbudgetedSpend(
+  userId: number,
+  month: number,
+  year: number,
+  budgetedCategoryIds: number[]
+): Promise<number> {
+  // `NOT IN` is NULL (not true) for rows with no category, so uncategorized rows need their own branch.
+  const notCovered =
+    budgetedCategoryIds.length > 0
+      ? or(isNull(transactions.categoryId), not(inArray(transactions.categoryId, budgetedCategoryIds)))
+      : undefined;
+  const [row] = await db
+    .select({ total: sum(transactions.amount) })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.userId, userId),
+        eq(transactions.type, "expense"),
+        gte(transactions.date, monthStartUTC(year, month - 1)),
+        lt(transactions.date, monthStartUTC(year, month)),
+        notCovered
+      )
+    );
+  return parseFloat(String(row?.total ?? 0));
 }
