@@ -60,6 +60,12 @@ const GRACE_DAYS: Record<Frequency, number> = { weekly: 2, biweekly: 3, monthly:
 /** How many payments a year, for turning any frequency into a monthly cost. */
 const PER_YEAR: Record<Frequency, number> = { weekly: 52, biweekly: 26, monthly: 12 };
 
+/** Drops reference numbers banks append to descriptions ("NETFLIX.COM 2208" -> "NETFLIX.COM"). */
+export function displayName(description: string): string {
+  const cleaned = description.replace(/\b[\w*#-]*\d{3,}[\w*#-]*\b/g, " ").replace(/\s+/g, " ").trim();
+  return cleaned || description.trim();
+}
+
 const dayNumber = (d: Date) => Math.floor(d.getTime() / DAY_MS);
 const fromDayNumber = (n: number) => new Date(n * DAY_MS);
 export const isoDay = (d: Date) => d.toISOString().slice(0, 10);
@@ -149,7 +155,7 @@ export function detectRecurring(transactions: RecurringInput[], now: Date = new 
 
     found.push({
       key: gk,
-      name: last.description.trim(),
+      name: displayName(last.description),
       type,
       currency,
       frequency,

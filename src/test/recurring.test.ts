@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { detectRecurring, monthlyAmount, upcomingDates, type RecurringInput } from "@/lib/recurring";
+import { detectRecurring, displayName, monthlyAmount, upcomingDates, type RecurringInput } from "@/lib/recurring";
 
 let nextId = 1;
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
@@ -22,7 +22,7 @@ describe("detectRecurring", () => {
       [tx("NETFLIX.COM 4412", 12.99, "2026-08-05"), tx("NETFLIX.COM 7731", 12.99, "2026-09-05"), tx("NETFLIX.COM 1190", 12.99, "2026-10-05"), tx("NETFLIX.COM 2208", 12.99, "2026-11-05")],
       NOW
     );
-    expect(p).toMatchObject({ frequency: "monthly", amount: 12.99, amountVaries: false, occurrences: 4, lastDate: "2026-11-05", nextDate: "2026-12-05", status: "on-track", type: "expense" });
+    expect(p).toMatchObject({ name: "NETFLIX.COM", frequency: "monthly", amount: 12.99, amountVaries: false, occurrences: 4, lastDate: "2026-11-05", nextDate: "2026-12-05", status: "on-track", type: "expense" });
   });
 
   it("needs at least three occurrences", () => {
@@ -120,6 +120,19 @@ describe("detectRecurring", () => {
       ...["2026-09-08", "2026-10-08", "2026-11-08"].map((x) => tx("Alfa Cuota", 20, x)),
     ];
     expect(detectRecurring(rows, NOW).map((p) => p.name)).toEqual(["Zeta Seguro", "Alfa Cuota"]);
+  });
+});
+
+describe("displayName", () => {
+  it("removes reference numbers but keeps the merchant", () => {
+    expect(displayName("NETFLIX.COM 2208")).toBe("NETFLIX.COM");
+    expect(displayName("COMPRA TARJ 4512 Spotify AB")).toBe("COMPRA TARJ Spotify AB");
+    expect(displayName("Alquiler piso")).toBe("Alquiler piso");
+    expect(displayName("Gym 24")).toBe("Gym 24"); // short numbers are part of the name
+  });
+
+  it("falls back to the original when nothing is left", () => {
+    expect(displayName("123456")).toBe("123456");
   });
 });
 
