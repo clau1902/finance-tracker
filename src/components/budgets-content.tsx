@@ -303,8 +303,8 @@ export function BudgetsContent() {
             value={Math.min(overallPct, 100)}
             className={`h-2.5 ${overallPct > 100 ? "[&>div]:bg-rose-500" : overallPct > 80 ? "[&>div]:bg-amber-500" : "[&>div]:bg-primary"}`}
           />
-          <div className="flex items-center justify-between mt-3">
-            <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mt-3">
+            <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
               {formatCurrency(Math.max(0, totalBudgeted - totalSpent))} remaining
               {overallPace.projected !== null && (
                 <span data-testid="overall-pace" className={overallPace.projectedOverBy > 0 ? "text-amber-600" : "text-muted-foreground/70"}>
@@ -319,7 +319,7 @@ export function BudgetsContent() {
               )}
             </p>
             {budgets.length > 0 && (
-              <div className="flex items-center gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                 {okCount > 0 && (
                   <span className="flex items-center gap-1 text-emerald-600">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
