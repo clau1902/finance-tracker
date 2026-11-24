@@ -6,10 +6,12 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { CURRENCIES } from "@/lib/currencies";
 
 export function RegisterForm() {
   const router = useRouter();
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", currency: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -21,6 +23,10 @@ export function RegisterForm() {
     }
     if (!/[A-Za-z]/.test(form.password) || !/[0-9]/.test(form.password)) {
       setError("Password must contain at least one letter and one number.");
+      return;
+    }
+    if (!form.currency) {
+      setError("Choose your currency.");
       return;
     }
     setLoading(true);
@@ -87,6 +93,23 @@ export function RegisterForm() {
           placeholder="At least 12 characters, include a number"
           required
         />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="currency">Your currency</Label>
+        <Select value={form.currency} onValueChange={(v) => setForm({ ...form, currency: v })}>
+          <SelectTrigger id="currency">
+            {/* Only the code once chosen; the list shows code and name. */}
+            <SelectValue placeholder="Choose your currency">{form.currency || undefined}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {CURRENCIES.map((c) => (
+              <SelectItem key={c.code} value={c.code}>
+                {c.code} · {c.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">Your budgets are set in this currency. You can change it later.</p>
       </div>
       {error && <p className="text-sm text-rose-500">{error}</p>}
       <Button type="submit" className="w-full" disabled={loading}>

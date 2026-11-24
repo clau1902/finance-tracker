@@ -96,4 +96,6 @@ export const registerSchema = z.object({
     .max(100)
     .regex(/[A-Za-z]/, "Password must contain a letter")
     .regex(/[0-9]/, "Password must contain a number"),
+  // Chosen at sign-up so nobody ends up with a currency they never picked.
+  currency: currencyCode,
 });

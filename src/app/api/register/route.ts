@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { name, email, password } = result.data;
+    const { name, email, password, currency } = result.data;
 
     const [existing] = await db.select().from(users).where(eq(users.email, email));
     if (existing) {
@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
     }
 
     const hashed = await bcrypt.hash(password, 12);
-    const [user] = await db.insert(users).values({ name, email, password: hashed }).returning();
+    const [user] = await db.insert(users).values({ name, email, password: hashed, currency }).returning();
 
     // Seed default categories and a starter account for new users
     await db.insert(categories).values(
@@ -58,6 +58,7 @@ export async function POST(req: NextRequest) {
       userId: user.id,
       name: "Main Checking",
       type: "checking",
+      currency,
       balance: "0",
       color: "#0d9488",
     });
