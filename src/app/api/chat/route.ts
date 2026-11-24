@@ -12,6 +12,7 @@ import { getBudgetsWithSpent } from "@/lib/budget-spend";
 import { getUserCurrency } from "@/lib/user-currency";
 import { getSpendingInsights } from "@/lib/spending-insights-data";
 import { CHAT_SYSTEM_PROMPT } from "@/lib/chat-prompt";
+import { ASSISTANT_UNAVAILABLE } from "@/lib/chat-error";
 import { parseDate, parseRangeEnd, monthStartUTC, monthEndUTC } from "@/lib/dates";
 
 export const maxDuration = 30;
@@ -266,7 +267,13 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  return result.toUIMessageStreamResponse();
+  return result.toUIMessageStreamResponse({
+    // Errors from the AI provider (bad key, outage, quota) go to the log, not to the user.
+    onError: (err) => {
+      console.error("[chat] Provider error:", err);
+      return ASSISTANT_UNAVAILABLE;
+    },
+  });
   } catch (err) {
     console.error("[chat] Error:", err);
     return new Response(JSON.stringify({ error: "Chat request failed" }), {

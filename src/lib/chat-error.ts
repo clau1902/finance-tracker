@@ -1,0 +1,23 @@
+/** What the user sees when the assistant fails. Provider errors (bad key, outage, quota) stay in the server log. */
+export const ASSISTANT_UNAVAILABLE = "The assistant is unavailable right now. Please try again later.";
+
+/**
+ * Turns whatever the chat request failed with into a message that is safe and
+ * useful to show. The chat route's own JSON errors are recognised; everything
+ * else (including raw errors from the AI provider) becomes a generic message.
+ */
+export function friendlyChatError(message: string | undefined): string {
+  if (!message) return ASSISTANT_UNAVAILABLE;
+  if (message === ASSISTANT_UNAVAILABLE) return message;
+  let detail: unknown;
+  try {
+    detail = (JSON.parse(message) as { error?: unknown }).error;
+  } catch {
+    return ASSISTANT_UNAVAILABLE;
+  }
+  if (typeof detail === "string") {
+    if (detail.startsWith("Too many requests")) return "You're sending messages too quickly. Wait a moment and try again.";
+    if (detail === "Unauthorized") return "Your session has expired. Please sign in again.";
+  }
+  return ASSISTANT_UNAVAILABLE;
+}

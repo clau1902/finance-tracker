@@ -1,0 +1,30 @@
+import { describe, it, expect } from "vitest";
+import { friendlyChatError, ASSISTANT_UNAVAILABLE } from "@/lib/chat-error";
+
+describe("friendlyChatError", () => {
+  it("hides provider errors, however they arrive", () => {
+    for (const raw of [
+      "invalid x-api-key",
+      '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
+      '{"error":"Chat request failed"}',
+      "Failed to fetch",
+      "",
+      undefined,
+    ]) {
+      expect(friendlyChatError(raw), String(raw)).toBe(ASSISTANT_UNAVAILABLE);
+    }
+  });
+
+  it("never repeats the raw text", () => {
+    expect(friendlyChatError("invalid x-api-key sk-ant-secret")).not.toContain("sk-ant");
+  });
+
+  it("explains a rate limit and an expired session", () => {
+    expect(friendlyChatError('{"error":"Too many requests. Please try again later."}')).toContain("too quickly");
+    expect(friendlyChatError('{"error":"Unauthorized"}')).toContain("sign in again");
+  });
+
+  it("keeps the message the route sends for provider failures", () => {
+    expect(friendlyChatError(ASSISTANT_UNAVAILABLE)).toBe(ASSISTANT_UNAVAILABLE);
+  });
+});

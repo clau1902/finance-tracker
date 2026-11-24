@@ -58,6 +58,20 @@ FinanceTrack gives you a calm, clutter-free view of your personal finances:
 
 ---
 
+## Privacy: the AI assistant
+
+The chat assistant (the round button at the bottom right) is optional and only works when `ANTHROPIC_API_KEY` is set. It uses Anthropic's API, so **what you ask it leaves your server**:
+
+- **What is sent:** your messages, and the data the assistant looks up to answer them: transaction descriptions (merchant names), amounts and dates, categories, account names and balances, budgets, savings goals, recurring payments, and totals worked out from them. The date is added to every request.
+- **What is never sent:** passwords, your email address, bank connection tokens, or anything else stored on your account. The assistant's tools only return the fields listed above.
+- **Only when asked:** data is looked up when a question needs it, not in the background. Without `ANTHROPIC_API_KEY`, nothing is sent anywhere.
+- **Not stored by the app:** the conversation lives in the browser tab and is gone when the page is reloaded. The app does not keep a chat history.
+- **Anthropic's side:** how Anthropic handles API data is set by its own terms and privacy policy. Read them, and tell the people who use your installation, before turning the assistant on.
+
+Users see a short version of this under the chat box. Provider errors (a bad key, an outage) are written to the server log; the chat only shows "The assistant is unavailable right now".
+
+---
+
 ## Open Banking (TrueLayer)
 
 FinanceTrack integrates with [TrueLayer](https://truelayer.com) to connect real bank accounts and automatically sync balances and transactions.
@@ -153,6 +167,9 @@ AUTH_URL=http://localhost:3000
 TRUELAYER_CLIENT_ID=your-client-id
 TRUELAYER_CLIENT_SECRET=your-client-secret
 TRUELAYER_SANDBOX=true
+
+# AI assistant (optional; see "Privacy: the AI assistant")
+ANTHROPIC_API_KEY=your-anthropic-api-key
 ```
 
 Generate an auth secret:

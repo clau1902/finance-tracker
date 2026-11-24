@@ -6,6 +6,7 @@ import { MessageCircle, X, Send, Bot, User, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { friendlyChatError } from "@/lib/chat-error";
 
 const STARTERS = [
   "Where could I spend less?",
@@ -163,7 +164,7 @@ export function AiChat() {
 
             {error && (
               <p className="text-xs text-destructive text-center py-1">
-                {error.message || "Something went wrong. Please try again."}
+                {friendlyChatError(error.message)}
               </p>
             )}
 
@@ -196,6 +197,10 @@ export function AiChat() {
               )}
             </Button>
           </form>
+          <p className="px-3 pb-2 text-[11px] leading-snug text-muted-foreground bg-muted/20" data-testid="ai-privacy-note">
+            Answers come from an AI service (Anthropic). To answer, your questions and the related figures
+            (amounts, merchants, categories, balances) are sent to it. Never your password or bank login.
+          </p>
         </div>
       )}
     </>

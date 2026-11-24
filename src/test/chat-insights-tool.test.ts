@@ -5,6 +5,7 @@ import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
 import type { LanguageModelV3StreamPart } from "@ai-sdk/provider";
 
 const h = vi.hoisted(() => ({
+  failProvider: false,
   calls: [] as { system: string; toolNames: string[]; sawToolResult: boolean }[],
   insights: vi.fn(),
 }));
@@ -29,6 +30,7 @@ vi.mock("@ai-sdk/anthropic", () => ({
   anthropic: () =>
     new MockLanguageModelV3({
       doStream: async (options) => {
+        if (h.failProvider) throw new Error("invalid x-api-key sk-ant-secret");
         const prompt = options.prompt as { role: string; content: unknown }[];
         const system = String(prompt.find((m) => m.role === "system")?.content ?? "");
         const sawToolResult = prompt.some((m) => m.role === "tool");
@@ -65,6 +67,7 @@ const ask = () =>
 
 beforeEach(() => {
   h.calls = [];
+  h.failProvider = false;
   h.insights.mockReset();
   h.insights.mockResolvedValue({ currency: "EUR", categories: [{ category: "Dining Out", averagePerMonth: 220 }] });
 });
@@ -88,5 +91,16 @@ describe("chat: suggestions to spend less", () => {
     expect(system).toContain("getSpendingInsights");
     expect(system).toMatch(/Never invent amounts/);
     expect(system).toMatch(/Do not suggest cutting essentials/);
+  });
+
+  it("shows a friendly message, not the provider's error, when the AI service fails", async () => {
+    h.failProvider = true;
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const body = await (await ask()).text();
+    expect(body).toContain("The assistant is unavailable right now");
+    expect(body).not.toContain("x-api-key");
+    expect(body).not.toContain("sk-ant");
+    expect(log.mock.calls.flat().join(" ")).toContain("x-api-key"); // the real cause is still logged for the owner
+    log.mockRestore();
   });
 });
