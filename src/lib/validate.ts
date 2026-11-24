@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CURRENCY_CODES } from "@/lib/currencies";
+import { isCalendarDay } from "@/lib/goals";
 
 /** True when `n` has at most 2 decimal places (tolerating float representation error). */
 export function hasAtMostTwoDecimals(n: number): boolean {
@@ -99,3 +100,23 @@ export const registerSchema = z.object({
   // Chosen at sign-up so nobody ends up with a currency they never picked.
   currency: currencyCode,
 });
+
+const calendarDay = z.string().refine(isCalendarDay, "Deadline must be a valid date");
+
+export const goalSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  accountId: z.number().int().positive(),
+  targetAmount: positiveMoney(999_999_999),
+  deadline: calendarDay.nullable().optional(),
+  /** Count the money already in the account towards the goal (default: only what is added from now on). */
+  countExisting: z.boolean().optional().default(false),
+});
+
+/** Change a goal. The account stays fixed: progress is measured against its balance when the goal began. */
+export const goalPatchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100).optional(),
+    targetAmount: positiveMoney(999_999_999).optional(),
+    deadline: calendarDay.nullable().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, "Nothing to change");

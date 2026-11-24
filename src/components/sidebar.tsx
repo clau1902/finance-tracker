@@ -14,6 +14,7 @@ import {
   LogOut,
   Tags,
   Repeat,
+  Target,
   Sun,
   Moon,
   Menu,
@@ -30,6 +31,7 @@ const navItems = [
   { href: "/transactions", label: "Transactions", icon: ArrowLeftRight },
   { href: "/budgets", label: "Budgets", icon: PiggyBank },
   { href: "/recurring", label: "Recurring", icon: Repeat },
+  { href: "/goals", label: "Goals", icon: Target },
   { href: "/accounts", label: "Accounts", icon: Wallet },
   { href: "/categories", label: "Categories", icon: Tags },
 ];

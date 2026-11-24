@@ -437,7 +437,7 @@ export function AccountsContent() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete &ldquo;{deleteAccount?.name}&rdquo;?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will permanently delete the account and all its transactions. This cannot be undone.
+              This will permanently delete the account, all its transactions and any savings goals that follow it. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -7,6 +7,7 @@ import {
   integer,
   pgEnum,
   boolean,
+  date,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
@@ -114,6 +115,23 @@ export const budgets = pgTable("budgets", {
   ),
 ]);
 
+// A savings goal follows one account: progress is how much its balance has grown
+// since the goal was created (startingBalance), measured in the account's currency.
+export const savingsGoals = pgTable("savings_goals", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id")
+    .references(() => users.id, { onDelete: "cascade" })
+    .notNull(),
+  accountId: integer("account_id")
+    .references(() => accounts.id, { onDelete: "cascade" })
+    .notNull(),
+  name: text("name").notNull(),
+  targetAmount: numeric("target_amount", { precision: 12, scale: 2 }).notNull(),
+  startingBalance: numeric("starting_balance", { precision: 12, scale: 2 }).notNull().default("0"),
+  deadline: date("deadline", { mode: "string" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const merchantRules = pgTable("merchant_rules", {
   id: serial("id").primaryKey(),
   userId: integer("user_id")
@@ -189,3 +207,5 @@ export type Transaction = typeof transactions.$inferSelect;
 export type NewTransaction = typeof transactions.$inferInsert;
 export type Budget = typeof budgets.$inferSelect;
 export type NewBudget = typeof budgets.$inferInsert;
+export type SavingsGoal = typeof savingsGoals.$inferSelect;
+export type NewSavingsGoal = typeof savingsGoals.$inferInsert;

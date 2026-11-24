@@ -64,6 +64,13 @@
       "when": 1795515512512,
       "tag": "0008_user_main_currency",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795523314956,
+      "tag": "0009_savings_goals",
+      "breakpoints": true
     }
   ]
 }
