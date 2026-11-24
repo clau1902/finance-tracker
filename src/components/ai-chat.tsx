@@ -69,7 +69,7 @@ export function AiChat() {
         <div
           className={cn(
             "fixed bottom-20 right-5 z-50 flex flex-col",
-            "w-[min(380px,calc(100vw-2rem))] h-[520px]",
+            "w-[min(380px,calc(100vw-2rem))] h-[520px] max-h-[calc(100vh-7rem)]",
             "rounded-xl border border-border bg-background shadow-2xl overflow-hidden"
           )}
         >
