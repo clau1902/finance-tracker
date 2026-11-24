@@ -7,7 +7,7 @@ configure({ asyncUtilTimeout: 4000 });
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 
-import { BudgetAlerts, TRANSACTIONS_CHANGED_EVENT } from "@/components/budget-alerts";
+import { BudgetAlerts, TRANSACTIONS_CHANGED_EVENT, pruneNotified } from "@/components/budget-alerts";
 
 type A = { budgetId: number; category: string; limit: number; spent: number; pct: number; level: string; projected: number | null };
 const alert = (over: Partial<A> & Pick<A, "budgetId" | "level">): A => ({
@@ -125,3 +125,33 @@ describe("BudgetAlerts", () => {
     expect(toastCount()).toBe(0);
   });
 });
+
+describe("pruneNotified", () => {
+  it("forgets budgets that are no longer in the alerts list and keeps the rest", () => {
+    expect(pruneNotified({ "1": "over", "2": "warning", "3": "over" }, [2])).toEqual({ "2": "warning" });
+    expect(pruneNotified({ "1": "over" }, [])).toEqual({});
+  });
+});
+
+describe("BudgetAlerts: warns again after a budget recovers", () => {
+  it("re-notifies when a budget goes over, recovers, and goes over again", async () => {
+    alerts = [alert({ budgetId: 1, level: "over", spent: 140, pct: 140 })];
+    const { unmount } = render(<BudgetsComponentHost />);
+    await waitFor(() => expect(toastCount()).toBe(1));
+    unmount();
+
+    alerts = []; // limit raised: no longer needs attention
+    const second = render(<BudgetsComponentHost />);
+    await waitFor(() => expect(fetchMock()).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("budget-alerts-notified") ?? "{}")).toEqual({}));
+    second.unmount();
+
+    alerts = [alert({ budgetId: 1, level: "over", spent: 160, pct: 160 })];
+    render(<BudgetsComponentHost />);
+    await waitFor(() => expect(toastCount()).toBe(2));
+  });
+});
+
+function BudgetsComponentHost() {
+  return <BudgetAlerts />;
+}

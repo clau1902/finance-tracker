@@ -56,6 +56,11 @@ export const budgetSchema = z.object({
   year: z.number().int().min(2000).max(2100),
 });
 
+/** Change a budget's limit. Category and month stay fixed: they are what makes a budget unique. */
+export const budgetPatchSchema = z.object({
+  amount: positiveMoney(999_999_999),
+});
+
 /** Copy the previous month's budgets into the given month. */
 export const copyBudgetsSchema = z.object({
   month: z.number().int().min(1).max(12),

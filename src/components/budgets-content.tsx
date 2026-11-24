@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
-import { Plus, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Trash2, CalendarClock, Copy } from "lucide-react";
+import { Plus, Pencil, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Trash2, CalendarClock, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -72,6 +72,9 @@ export function BudgetsContent() {
   const [saving, setSaving] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [copying, setCopying] = useState(false);
+  const [editing, setEditing] = useState<Budget | null>(null);
+  const [editAmount, setEditAmount] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
 
   const fetchBudgets = useCallback(async (month = viewMonth, year = viewYear) => {
     setLoading(true);
@@ -123,6 +126,12 @@ export function BudgetsContent() {
   const warnCount = levels.filter((l) => l === "warning" || l === "projected_over").length;
   const overallPace = computePace({ limit: totalBudgeted, spent: totalSpent, month: viewMonth, year: viewYear, now });
   const okCount = budgets.length - overCount - warnCount;
+
+  // Categories that already have a budget this month would only produce a "already exists" error.
+  const budgetedCategoryIds = new Set(budgets.map((b) => b.category?.id));
+  const availableCategories = categories.filter(
+    (c) => !budgetedCategoryIds.has(c.id) && c.name.toLowerCase() !== "uncategorized"
+  );
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -181,6 +190,36 @@ export function BudgetsContent() {
       fetchBudgets();
     } finally {
       setCopying(false);
+    }
+  };
+
+  const openEdit = (budget: Budget) => {
+    setEditing(budget);
+    setEditAmount(parseFloat(budget.amount).toString());
+  };
+
+  const handleEditSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    setEditSaving(true);
+    try {
+      const res = await fetch(`/api/budgets/${editing.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount: parseFloat(editAmount) }),
+      });
+      if (res.ok) {
+        toast.success(`${editing.category?.name ?? "Budget"} limit updated`);
+        setEditing(null);
+        fetchBudgets();
+        // The new limit can change which budgets need a warning.
+        window.dispatchEvent(new Event("finance:transactions-changed"));
+      } else {
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.error ?? "Failed to update budget");
+      }
+    } finally {
+      setEditSaving(false);
     }
   };
 
@@ -248,11 +287,16 @@ export function BudgetsContent() {
                     <SelectValue placeholder="Select expense category" />
                   </SelectTrigger>
                   <SelectContent>
-                    {categories.map((c) => (
+                    {availableCategories.map((c) => (
                       <SelectItem key={c.id} value={String(c.id)}>
                         {c.name}
                       </SelectItem>
                     ))}
+                    {availableCategories.length === 0 && (
+                      <p className="px-2 py-1.5 text-sm text-muted-foreground">
+                        Every expense category already has a budget this month.
+                      </p>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
@@ -424,6 +468,16 @@ export function BudgetsContent() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        aria-label={`Edit ${budget.category?.name ?? "budget"} limit`}
+                        className="h-6 w-6 text-muted-foreground hover:text-foreground transition-colors"
+                        onClick={() => openEdit(budget)}
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Delete ${budget.category?.name ?? "budget"} budget`}
                         className="h-6 w-6 text-muted-foreground hover:text-rose-500 transition-colors"
                         onClick={() => setDeleteId(budget.id)}
                       >
@@ -486,6 +540,33 @@ export function BudgetsContent() {
       )}
 
       {/* Delete confirmation */}
+      <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>
+              Edit {editing?.category?.name} budget — {MONTH_NAMES[viewMonth - 1]} {viewYear}
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleEditSave} className="space-y-4 mt-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-budget-amount">Monthly Limit ($)</Label>
+              <Input
+                id="edit-budget-amount"
+                type="number"
+                step="0.01"
+                min="0.01"
+                value={editAmount}
+                onChange={(e) => setEditAmount(e.target.value)}
+                required
+              />
+            </div>
+            <Button type="submit" className="w-full" disabled={editSaving}>
+              {editSaving ? "Saving..." : "Save"}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       <AlertDialog open={deleteId !== null} onOpenChange={(open) => !open && setDeleteId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>

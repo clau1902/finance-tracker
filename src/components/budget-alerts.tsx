@@ -23,6 +23,16 @@ function loadNotified(): Notified {
   }
 }
 
+/**
+ * Forgets the alert level of budgets that are no longer in the alerts list
+ * (limit raised, spending deleted, new month), so crossing a threshold again
+ * warns again. Pure; returns a new object.
+ */
+export function pruneNotified(notified: Notified, activeBudgetIds: number[]): Notified {
+  const active = new Set(activeBudgetIds.map(String));
+  return Object.fromEntries(Object.entries(notified).filter(([id]) => active.has(id)));
+}
+
 function describe(a: BudgetAlert): { message: string; kind: "error" | "warning" } {
   if (a.level === "over") {
     return { kind: "error", message: `${a.category} is over budget by ${formatCurrency(a.spent - a.limit)}` };
@@ -57,9 +67,14 @@ export function BudgetAlerts() {
       if (!res.ok) return;
       const { alerts }: { alerts: BudgetAlert[] } = await res.json();
 
-      const notified = loadNotified();
+      const stored = loadNotified();
+      const notified = pruneNotified(stored, alerts.map((a) => a.budgetId));
+      const pruned = Object.keys(notified).length !== Object.keys(stored).length;
       const fresh = alerts.filter((a) => LEVEL_RANK[a.level] > LEVEL_RANK[notified[a.budgetId] ?? "ok"]);
-      if (fresh.length === 0) return;
+      if (fresh.length === 0) {
+        if (pruned) localStorage.setItem(STORAGE_KEY, JSON.stringify(notified));
+        return;
+      }
 
       for (const a of fresh.slice(0, MAX_INDIVIDUAL_TOASTS)) {
         const { message, kind } = describe(a);
