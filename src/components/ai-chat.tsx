@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 const STARTERS = [
+  "Where could I spend less?",
   "How much did I spend this month?",
   "What are my account balances?",
   "Show me my budget status",
@@ -86,7 +87,7 @@ export function AiChat() {
                 <div>
                   <p className="text-sm font-medium">Ask me anything about your finances</p>
                   <p className="text-xs text-muted-foreground mt-1">
-                    I can look up transactions, balances, budgets, and more.
+                    I can look up transactions, balances and budgets, and suggest where to save.
                   </p>
                 </div>
                 <div className="flex flex-col gap-2 w-full mt-2">

@@ -10,6 +10,8 @@ import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { escapeLike } from "@/lib/params";
 import { getBudgetsWithSpent } from "@/lib/budget-spend";
 import { getUserCurrency } from "@/lib/user-currency";
+import { getSpendingInsights } from "@/lib/spending-insights-data";
+import { CHAT_SYSTEM_PROMPT } from "@/lib/chat-prompt";
 import { parseDate, parseRangeEnd, monthStartUTC, monthEndUTC } from "@/lib/dates";
 
 export const maxDuration = 30;
@@ -47,14 +49,17 @@ export async function POST(req: NextRequest) {
 
   const result = streamText({
     model: anthropic("claude-sonnet-4-6"),
-    system: `You are a personal finance assistant built into a finance tracker app.
-Today is ${now.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}.
-Always use the provided tools to fetch real data before answering questions about finances.
-Be concise and clear. Format numbers with their currency symbol. Use bullet points for lists.
-Keep responses under 200 words unless the user asks for more detail.`,
+    system: CHAT_SYSTEM_PROMPT(now),
     messages: modelMessages,
     stopWhen: stepCountIs(5),
     tools: {
+      getSpendingInsights: tool({
+        description:
+          "Figures for suggesting where the user could spend less: average monthly spending per category over the last full months, whether each category is rising or falling, this month so far and where it is heading, recurring payments and subscriptions, categories over budget, and unfinished savings goals with how much per month they need. Everything is in the user's main currency. Use it for any question about cutting costs, saving more or reaching a goal.",
+        inputSchema: z.object({}),
+        execute: async () => getSpendingInsights(userId!, now),
+      }),
+
       getAccounts: tool({
         description: "Get all the user's accounts with current balances and currencies",
         inputSchema: z.object({}),
