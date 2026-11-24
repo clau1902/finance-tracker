@@ -1,0 +1,92 @@
+// @vitest-environment node
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { NextRequest } from "next/server";
+import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
+import type { LanguageModelV3StreamPart } from "@ai-sdk/provider";
+
+const h = vi.hoisted(() => ({
+  calls: [] as { system: string; toolNames: string[]; sawToolResult: boolean }[],
+  insights: vi.fn(),
+}));
+
+vi.mock("@/lib/api", () => ({
+  requireAuth: async () => ({ session: {}, userId: 7, error: null }),
+  applyRateLimit: () => null,
+  validateOrigin: () => true,
+}));
+vi.mock("@/lib/db", () => ({ db: {} }));
+vi.mock("@/lib/budget-spend", () => ({ getBudgetsWithSpent: async () => [] }));
+vi.mock("@/lib/user-currency", () => ({ getUserCurrency: async () => "EUR" }));
+vi.mock("@/lib/spending-insights-data", () => ({ getSpendingInsights: h.insights }));
+
+const usage = {
+  inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+  outputTokens: { total: 1, text: 1, reasoning: 0 },
+};
+
+// A stand-in model: first it asks for getSpendingInsights, then it answers once it has the result.
+vi.mock("@ai-sdk/anthropic", () => ({
+  anthropic: () =>
+    new MockLanguageModelV3({
+      doStream: async (options) => {
+        const prompt = options.prompt as { role: string; content: unknown }[];
+        const system = String(prompt.find((m) => m.role === "system")?.content ?? "");
+        const sawToolResult = prompt.some((m) => m.role === "tool");
+        h.calls.push({ system, toolNames: (options.tools ?? []).map((t) => t.name), sawToolResult });
+        const chunks: LanguageModelV3StreamPart[] = sawToolResult
+          ? [
+              { type: "stream-start" as const, warnings: [] },
+              { type: "text-start" as const, id: "t" },
+              { type: "text-delta" as const, id: "t", delta: "Trim Dining Out." },
+              { type: "text-end" as const, id: "t" },
+              { type: "finish" as const, finishReason: { unified: "stop" as const, raw: "stop" }, usage },
+            ]
+          : [
+              { type: "stream-start" as const, warnings: [] },
+              { type: "tool-call" as const, toolCallId: "c1", toolName: "getSpendingInsights", input: "{}" },
+              { type: "finish" as const, finishReason: { unified: "tool-calls" as const, raw: "tool_use" }, usage },
+            ];
+        return { stream: simulateReadableStream({ chunks }) };
+      },
+    }),
+}));
+
+import { POST } from "@/app/api/chat/route";
+
+const ask = () =>
+  POST(
+    new NextRequest("http://localhost/api/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        messages: [{ id: "1", role: "user", parts: [{ type: "text", text: "Where could I spend less?" }] }],
+      }),
+    })
+  );
+
+beforeEach(() => {
+  h.calls = [];
+  h.insights.mockReset();
+  h.insights.mockResolvedValue({ currency: "EUR", categories: [{ category: "Dining Out", averagePerMonth: 220 }] });
+});
+
+describe("chat: suggestions to spend less", () => {
+  it("offers the insights tool and the model can call it for the signed-in user", async () => {
+    const res = await ask();
+    const body = await res.text();
+
+    expect(h.calls[0].toolNames).toContain("getSpendingInsights");
+    expect(h.insights).toHaveBeenCalledTimes(1);
+    expect(h.insights.mock.calls[0][0]).toBe(7);
+    // The result went back to the model, which then answered.
+    expect(h.calls[1].sawToolResult).toBe(true);
+    expect(body).toContain("Trim Dining Out.");
+  });
+
+  it("tells the model to rely on the figures and to leave essentials alone", async () => {
+    await (await ask()).text(); // the model only runs while the stream is read
+    const system = h.calls[0].system;
+    expect(system).toContain("getSpendingInsights");
+    expect(system).toMatch(/Never invent amounts/);
+    expect(system).toMatch(/Do not suggest cutting essentials/);
+  });
+});
