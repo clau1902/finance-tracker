@@ -14,6 +14,7 @@ const budget = (id: number, catId: number, name: string, amount: string) => ({
 });
 let budgets = [budget(5, 2, "Groceries", "400.00")];
 let patchOk = true;
+let mainCurrency = "USD";
 const calls = () => (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls;
 
 beforeEach(() => {
@@ -24,7 +25,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   budgets = [budget(5, 2, "Groceries", "400.00")];
   patchOk = true;
+  mainCurrency = "USD";
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/user/currency") return { ok: true, json: async () => ({ currency: mainCurrency }) };
     if (url === "/api/categories")
       return { ok: true, json: async () => [
         { id: 2, name: "Groceries", type: "expense", color: "#000" },
@@ -84,5 +87,23 @@ describe("Budgets page: Add Budget category list", () => {
 
     const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
     expect(options).toEqual(["Transport"]);
+  });
+});
+
+describe("Budgets page: main currency", () => {
+  it("shows amounts and the limit label in the user's currency, not dollars", async () => {
+    mainCurrency = "EUR";
+    render(<BudgetsContent />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Groceries limit" }));
+
+    expect(await screen.findByText("Monthly Limit (€)")).toBeTruthy();
+    expect(document.body.textContent).toContain("€");
+    expect(document.body.textContent).not.toContain("$");
+  });
+
+  it("still uses dollars for a dollar user", async () => {
+    render(<BudgetsContent />);
+    fireEvent.click(await screen.findByRole("button", { name: /Add Budget/ }));
+    expect(await screen.findByText("Monthly Limit ($)")).toBeTruthy();
   });
 });

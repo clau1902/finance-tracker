@@ -4,6 +4,8 @@ import { getBudgetsWithSpent, getUnbudgetedSpend } from "@/lib/budget-spend";
 import { computeSafeToSpend } from "@/lib/safe-to-spend";
 import { getRecurringPayments } from "@/lib/recurring-data";
 import { upcomingDates } from "@/lib/recurring";
+import { getUserCurrency } from "@/lib/user-currency";
+import { convertToBase, getExchangeRates } from "@/lib/fx";
 
 /** How much of this month's budgets is still free to spend, per day and for the next week. */
 export async function GET() {
@@ -30,9 +32,16 @@ export async function GET() {
     const today = new Date(Date.UTC(year, now.getMonth(), now.getDate()));
     const monthEnd = new Date(Date.UTC(year, month, 0));
     const recurring = await getRecurringPayments(userId!, now);
-    const upcomingBills = recurring
+    const currency = await getUserCurrency(userId!);
+    const dueBills = recurring
       .filter((p) => p.type === "expense")
-      .flatMap((p) => upcomingDates(p, today, monthEnd).map(() => ({ categoryId: p.categoryId, amount: p.amount })));
+      .flatMap((p) => upcomingDates(p, today, monthEnd).map(() => p));
+    // Bills in another currency are converted; one with no available rate is left out, not added at face value.
+    const rates = dueBills.some((p) => p.currency !== currency) ? await getExchangeRates(currency) : {};
+    const upcomingBills = dueBills.flatMap((p) => {
+      const amount = convertToBase(p.amount, p.currency, currency, rates);
+      return amount === null ? [] : [{ categoryId: p.categoryId, amount }];
+    });
 
     const result = computeSafeToSpend({
       budgets: rows.map((b) => ({ categoryId: b.categoryId, limit: parseFloat(String(b.amount)), spent: b.spent })),
@@ -40,7 +49,7 @@ export async function GET() {
       upcomingBills,
       now,
     });
-    return NextResponse.json({ month, year, ...result });
+    return NextResponse.json({ month, year, currency, ...result });
   } catch (err) {
     console.error(err);
     return NextResponse.json({ error: "Failed to load safe to spend" }, { status: 500 });

@@ -6,6 +6,7 @@ import { hiddenAccountSecrets } from "@/lib/account-columns";
 import { monthStartUTC, monthEndUTC } from "@/lib/dates";
 import { requireAuth, applyRateLimit } from "@/lib/api";
 import { getExchangeRates, sumConverted } from "@/lib/fx";
+import { getUserCurrency } from "@/lib/user-currency";
 
 export async function GET(req: NextRequest) {
   const { userId, error } = await requireAuth();
@@ -87,11 +88,8 @@ export async function GET(req: NextRequest) {
         (monthIncomeByCurrency[c] ?? 0) - (monthExpenseByCurrency[c] ?? 0);
     }
 
-    // Primary currency = most accounts (used for the trend chart)
-    const currencyCount: Record<string, number> = {};
-    for (const a of allAccounts) currencyCount[a.currency] = (currencyCount[a.currency] || 0) + 1;
-    const primaryCurrency =
-      Object.entries(currencyCount).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "USD";
+    // Primary currency = the user's main currency (used for the trend chart and as the default display currency)
+    const primaryCurrency = await getUserCurrency(userId!);
 
     // FX conversion — use displayCurrency from query param, or fall back to primaryCurrency
     const displayCurrency =

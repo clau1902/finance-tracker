@@ -9,6 +9,7 @@ import { hiddenAccountSecrets } from "@/lib/account-columns";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { escapeLike } from "@/lib/params";
 import { getBudgetsWithSpent } from "@/lib/budget-spend";
+import { getUserCurrency } from "@/lib/user-currency";
 import { parseDate, parseRangeEnd, monthStartUTC, monthEndUTC } from "@/lib/dates";
 
 export const maxDuration = 30;
@@ -198,9 +199,11 @@ Keep responses under 200 words unless the user asks for more detail.`,
         }),
         execute: async ({ month, year }) => {
           const rows = await getBudgetsWithSpent(userId!, month, year);
+          const currency = await getUserCurrency(userId!);
           return rows.map((b) => {
             const limit = parseFloat(String(b.amount));
             return {
+              currency, // budgets are set in the user's main currency
               category: b.category.name,
               limit,
               spent: b.spent,

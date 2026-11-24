@@ -7,6 +7,7 @@ vi.mock("@/lib/api", () => ({
   requireAuth: async () => ({ session: {}, userId: 1, error: null }),
   applyRateLimit: () => null,
 }));
+vi.mock("@/lib/user-currency", () => ({ getUserCurrency: async () => "EUR" }));
 vi.mock("@/lib/budget-spend", () => ({ getBudgetsWithSpent: async () => h.rows }));
 
 import { GET } from "@/app/api/budgets/alerts/route";
@@ -41,6 +42,11 @@ describe("GET /api/budgets/alerts", () => {
       ["Near", "warning"],
       ["Fast", "projected_over"],
     ]);
+  });
+
+  it("says which currency the amounts are in", async () => {
+    h.rows = [];
+    expect((await (await GET()).json()).currency).toBe("EUR");
   });
 
   it("includes the numbers the toast needs", async () => {

@@ -57,6 +57,13 @@
       "when": 1795350108851,
       "tag": "0007_bank_connected_at",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795515512512,
+      "tag": "0008_user_main_currency",
+      "breakpoints": true
     }
   ]
 }

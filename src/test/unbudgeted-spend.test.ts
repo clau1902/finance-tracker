@@ -1,7 +1,17 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const h = vi.hoisted(() => ({ captured: null as null | { sql: string; params: unknown[] }, total: "12.50" as string | null }));
+const h = vi.hoisted(() => ({
+  captured: null as null | { sql: string; params: unknown[] },
+  rows: [{ categoryId: null, currency: "EUR", total: "12.50" }] as { categoryId: number | null; currency: string; total: string | null }[],
+  rates: {} as Record<string, number>,
+}));
+
+vi.mock("@/lib/user-currency", () => ({ getUserCurrency: async () => "EUR" }));
+vi.mock("@/lib/fx", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/fx")>();
+  return { ...actual, getExchangeRates: async () => h.rates };
+});
 
 // Real drizzle SQL generation, no database: awaiting the query records its SQL.
 vi.mock("@/lib/db", async () => {
@@ -15,7 +25,7 @@ vi.mock("@/lib/db", async () => {
         if (prop === "then") {
           return (resolve: (v: unknown) => unknown) => {
             h.captured = target.toSQL();
-            resolve([{ total: h.total }]);
+            resolve(h.rows);
           };
         }
         const v = (target as Record<string | symbol, unknown>)[prop];
@@ -34,7 +44,8 @@ import { getUnbudgetedSpend } from "@/lib/budget-spend";
 
 beforeEach(() => {
   h.captured = null;
-  h.total = "12.50";
+  h.rows = [{ categoryId: null, currency: "EUR", total: "12.50" }];
+  h.rates = {};
 });
 
 describe("getUnbudgetedSpend", () => {
@@ -59,7 +70,22 @@ describe("getUnbudgetedSpend", () => {
 
   it("returns a number, and 0 when there is nothing", async () => {
     expect(await getUnbudgetedSpend(1, 11, 2026, [10])).toBe(12.5);
-    h.total = null;
+    h.rows = [];
     expect(await getUnbudgetedSpend(1, 11, 2026, [10])).toBe(0);
+  });
+
+  it("adds up several currencies in the main one", async () => {
+    h.rates = { EUR: 1, USD: 1.25 };
+    h.rows = [
+      { categoryId: null, currency: "EUR", total: "10" },
+      { categoryId: 7, currency: "USD", total: "25" }, // = 20 EUR
+    ];
+    expect(await getUnbudgetedSpend(1, 11, 2026, [10])).toBe(30);
+  });
+
+  it("groups by the account's currency", async () => {
+    await getUnbudgetedSpend(1, 11, 2026, [10]);
+    expect(h.captured!.sql).toMatch(/"accounts"\."currency"/);
+    expect(h.captured!.sql).toMatch(/group by .*"currency"/i);
   });
 });

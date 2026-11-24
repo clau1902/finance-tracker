@@ -34,6 +34,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatCurrency } from "@/lib/format";
+import { CURRENCIES, currencySymbol } from "@/lib/currencies";
+import { useMainCurrency } from "@/hooks/useMainCurrency";
 import { ConnectBankButton } from "@/components/connect-bank-button";
 
 
@@ -75,11 +77,23 @@ export function AccountsContent() {
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const { currency: mainCurrency, setCurrency: saveMainCurrency } = useMainCurrency();
+  // "" = use the main currency
   const [form, setForm] = useState({
     name: "",
     type: "checking",
     balance: "",
+    currency: "",
   });
+  const formCurrency = form.currency || mainCurrency || "USD";
+
+  const handleMainCurrencyChange = async (next: string) => {
+    if (await saveMainCurrency(next)) {
+      toast.success(`Main currency set to ${next}. Budget limits keep their numbers and now count as ${next}.`);
+    } else {
+      toast.error("Could not change the main currency");
+    }
+  };
 
   const [editAccount, setEditAccount] = useState<Account | null>(null);
   const [editForm, setEditForm] = useState({ name: "", type: "checking" });
@@ -257,11 +271,12 @@ export function AccountsContent() {
           type: form.type,
           balance: parseFloat(form.balance || "0"),
           color: accountColors[form.type] ?? "#64748b",
+          currency: formCurrency,
         }),
       });
       if (res.ok) {
         setDialogOpen(false);
-        setForm({ name: "", type: "checking", balance: "" });
+        setForm({ name: "", type: "checking", balance: "", currency: "" });
         toast.success("Account added");
         fetchAccounts();
       } else {
@@ -282,6 +297,23 @@ export function AccountsContent() {
           <p className="text-sm text-muted-foreground mt-0.5">
             {accounts.length} account{accounts.length !== 1 ? "s" : ""}
           </p>
+          {mainCurrency && (
+            <div className="flex items-center gap-2 mt-2 text-xs text-muted-foreground">
+              <label htmlFor="main-currency">Main currency (used for budgets)</label>
+              <Select value={mainCurrency} onValueChange={handleMainCurrencyChange}>
+                <SelectTrigger id="main-currency" className="h-7 w-24 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CURRENCIES.map((c) => (
+                    <SelectItem key={c.code} value={c.code}>
+                      {c.code} · {c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <ConnectBankButton variant="outline" className="gap-2 flex-1 sm:flex-none justify-center">
@@ -326,7 +358,22 @@ export function AccountsContent() {
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label>Current Balance ($)</Label>
+                <Label htmlFor="account-currency">Currency</Label>
+                <Select value={formCurrency} onValueChange={(v) => setForm({ ...form, currency: v })}>
+                  <SelectTrigger id="account-currency">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CURRENCIES.map((c) => (
+                      <SelectItem key={c.code} value={c.code}>
+                        {c.code} · {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Current Balance ({currencySymbol(formCurrency)})</Label>
                 <Input
                   type="number"
                   step="0.01"

@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { Plus, Pencil, Lock } from "lucide-react";
 import { toast } from "sonner";
+import { currencySymbol } from "@/lib/currencies";
+import { useMainCurrency } from "@/hooks/useMainCurrency";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -32,6 +34,7 @@ interface Account {
   id: number;
   name: string;
   type: string;
+  currency?: string;
 }
 
 interface Transaction {
@@ -69,6 +72,7 @@ export function AddTransactionDialog({
   const [categories, setCategories] = useState<Category[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(false);
+  const { currency: mainCurrency } = useMainCurrency();
 
   const defaultForm = {
     description: "",
@@ -107,6 +111,7 @@ export function AddTransactionDialog({
     }
   }, [open]);
 
+  const selectedAccount = accounts.find((a) => String(a.id) === form.accountId);
   const filteredCategories = categories.filter((c) => c.type === form.type || form.type === "transfer");
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -234,7 +239,7 @@ export function AddTransactionDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label>Amount ($)</Label>
+              <Label>Amount ({currencySymbol(selectedAccount?.currency ?? mainCurrency ?? "USD")})</Label>
               <Input
                 type="number"
                 step="0.01"

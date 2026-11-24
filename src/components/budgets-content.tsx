@@ -34,7 +34,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency as formatMoney } from "@/lib/format";
+import { currencySymbol } from "@/lib/currencies";
+import { useMainCurrency } from "@/hooks/useMainCurrency";
 import { previousPeriod } from "@/lib/budget-months";
 import { computePace } from "@/lib/budget-pace";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -62,6 +64,9 @@ const MONTH_NAMES = [
 
 export function BudgetsContent() {
   const now = new Date();
+  const { currency: mainCurrency } = useMainCurrency();
+  const currency = mainCurrency ?? "USD";
+  const formatCurrency = (n: number) => formatMoney(n, currency);
   const [viewMonth, setViewMonth] = useState(now.getMonth() + 1);
   const [viewYear, setViewYear] = useState(now.getFullYear());
   const [budgets, setBudgets] = useState<Budget[]>([]);
@@ -301,7 +306,7 @@ export function BudgetsContent() {
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label>Monthly Limit ($)</Label>
+                <Label>Monthly Limit ({currencySymbol(currency)})</Label>
                 <Input
                   type="number"
                   step="0.01"
@@ -389,7 +394,7 @@ export function BudgetsContent() {
       </Card>
 
       {/* Budget list */}
-      {loading ? (
+      {loading || mainCurrency === null ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {[...Array(3)].map((_, i) => (
             <Card key={i} className="border-border/60">
@@ -549,7 +554,7 @@ export function BudgetsContent() {
           </DialogHeader>
           <form onSubmit={handleEditSave} className="space-y-4 mt-2">
             <div className="space-y-1.5">
-              <Label htmlFor="edit-budget-amount">Monthly Limit ($)</Label>
+              <Label htmlFor="edit-budget-amount">Monthly Limit ({currencySymbol(currency)})</Label>
               <Input
                 id="edit-budget-amount"
                 type="number"

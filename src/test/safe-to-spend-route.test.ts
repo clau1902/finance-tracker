@@ -7,7 +7,14 @@ const h = vi.hoisted(() => ({
   unbudgetedArgs: null as unknown[] | null,
   authed: true,
   recurring: [] as unknown[],
+  rates: {} as Record<string, number>,
 }));
+
+vi.mock("@/lib/user-currency", () => ({ getUserCurrency: async () => "EUR" }));
+vi.mock("@/lib/fx", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/fx")>();
+  return { ...actual, getExchangeRates: async () => h.rates };
+});
 
 vi.mock("@/lib/api", () => ({
   requireAuth: async () =>
@@ -30,6 +37,7 @@ beforeEach(() => {
   h.unbudgeted = 0;
   h.unbudgetedArgs = null;
   h.recurring = [];
+  h.rates = {};
   vi.useFakeTimers();
   vi.setSystemTime(new Date(2026, 10, 23, 12));
 });
@@ -80,6 +88,25 @@ describe("GET /api/budgets/safe-to-spend", () => {
     expect(body.reservedForBills).toBe(500);
     expect(body.leftToSpend).toBe(300); // 800 of room minus the 500 rent
     expect(body.perDay).toBe(37.5);
+  });
+
+  it("returns the user's main currency", async () => {
+    h.rows = [];
+    expect((await (await GET()).json()).currency).toBe("EUR");
+  });
+
+  it("converts a bill in another currency, and skips one whose rate is unavailable", async () => {
+    h.rows = [{ id: 1, categoryId: 10, amount: "1000.00", spent: 0 }];
+    const bill = (name: string, currency: string, amount: number) => ({
+      key: name, name, type: "expense", currency, frequency: "monthly", amount, amountVaries: false,
+      categoryId: 10, categoryName: "Rent", occurrences: 4, lastDate: "2026-10-28", nextDate: "2026-11-28", status: "on-track",
+    });
+    h.recurring = [bill("Cloud", "USD", 110), bill("Mystery", "JPY", 99999)];
+    h.rates = { EUR: 1, USD: 1.1 }; // no JPY rate
+
+    const body = await (await GET()).json();
+
+    expect(body.reservedForBills).toBe(100); // 110 USD = 100 EUR; the JPY bill is not guessed
   });
 
   it("requires a signed-in user", async () => {

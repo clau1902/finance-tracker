@@ -5,6 +5,7 @@ import { accounts } from "@/lib/schema";
 import { eq } from "drizzle-orm";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { accountSchema } from "@/lib/validate";
+import { getUserCurrency } from "@/lib/user-currency";
 import { publicAccountColumns } from "@/lib/account-columns";
 
 export async function GET() {
@@ -47,7 +48,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { name, type, balance, color } = result.data;
+    const { name, type, balance, color, currency } = result.data;
+    // A new account is in the chosen currency, else the user's main one (never silently USD).
+    const accountCurrency = currency ?? (await getUserCurrency(userId!));
     const [account] = await db
       .insert(accounts)
       .values({
@@ -56,6 +59,7 @@ export async function POST(req: NextRequest) {
         type,
         balance: String(balance),
         color: color ?? "#0d9488",
+        currency: accountCurrency,
       })
       .returning(publicAccountColumns);
 

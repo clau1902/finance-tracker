@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CURRENCY_CODES } from "@/lib/currencies";
 
 /** True when `n` has at most 2 decimal places (tolerating float representation error). */
 export function hasAtMostTwoDecimals(n: number): boolean {
@@ -29,8 +30,13 @@ export const transactionPatchSchema = z.object({
   notes: z.string().max(500).nullable().optional(),
 });
 
+const currencyCode = z.string().refine((c) => CURRENCY_CODES.includes(c), "Unsupported currency");
+
+export const userCurrencySchema = z.object({ currency: currencyCode });
+
 export const accountSchema = z.object({
   name: z.string().min(1).max(100),
+  currency: currencyCode.optional(),
   type: z.enum(["checking", "savings", "credit", "investment"]),
   balance: money(999_999_999).optional().default(0),
   color: z

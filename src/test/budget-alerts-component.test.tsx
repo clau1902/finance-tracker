@@ -20,13 +20,15 @@ const alert = (over: Partial<A> & Pick<A, "budgetId" | "level">): A => ({
 });
 
 let alerts: A[] = [];
+let alertCurrency = "USD";
 const fetchMock = () => (fetch as unknown as ReturnType<typeof vi.fn>);
 
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   alerts = [];
-  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ alerts }) })));
+  alertCurrency = "USD";
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ alerts, currency: alertCurrency }) })));
 });
 afterEach(() => cleanup());
 
@@ -155,3 +157,15 @@ describe("BudgetAlerts: warns again after a budget recovers", () => {
 function BudgetsComponentHost() {
   return <BudgetAlerts />;
 }
+
+describe("BudgetAlerts: currency", () => {
+  it("writes amounts in the budget currency", async () => {
+    alertCurrency = "EUR";
+    alerts = [alert({ budgetId: 1, level: "over", spent: 140, limit: 100, pct: 140 })];
+    render(<BudgetsComponentHost />);
+    await waitFor(() => expect(toastCount()).toBe(1));
+    const message = String((toast.error.mock.calls[0] ?? toast.warning.mock.calls[0])[0]);
+    expect(message).toContain("€");
+    expect(message).not.toContain("$");
+  });
+});

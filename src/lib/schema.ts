@@ -31,6 +31,8 @@ export const users = pgTable("users", {
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
   password: text("password").notNull(),
+  // The user's main currency: budgets are set in it and the dashboard defaults to it.
+  currency: text("currency").notNull().default("USD"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

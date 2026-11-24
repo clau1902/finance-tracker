@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatCurrency } from "@/lib/format";
+import { useMainCurrency } from "@/hooks/useMainCurrency";
 import type { RecurringPayment } from "@/lib/recurring";
 
 interface Response {
@@ -24,9 +25,9 @@ function formatDay(iso: string): string {
   return new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
-function Totals({ map }: { map: Record<string, number> }) {
+function Totals({ map, fallbackCurrency }: { map: Record<string, number>; fallbackCurrency: string }) {
   const entries = Object.entries(map);
-  if (entries.length === 0) return <span className="text-2xl font-semibold">{formatCurrency(0)}</span>;
+  if (entries.length === 0) return <span className="text-2xl font-semibold">{formatCurrency(0, fallbackCurrency)}</span>;
   return (
     <div className="space-y-0.5">
       {entries.map(([cur, v], i) => (
@@ -79,6 +80,8 @@ function Section({ title, items, empty }: { title: string; items: RecurringPayme
 }
 
 export function RecurringContent() {
+  const { currency } = useMainCurrency();
+  const mainCurrency = currency ?? "USD";
   const [data, setData] = useState<Response | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -119,7 +122,7 @@ export function RecurringContent() {
           <CardContent className="p-4">
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Bills &amp; subscriptions</p>
             <div className="mt-1" data-testid="monthly-expenses">
-              <Totals map={data.monthlyExpenses} />
+              <Totals map={data.monthlyExpenses} fallbackCurrency={mainCurrency} />
             </div>
             <p className="text-xs text-muted-foreground mt-1">per month</p>
           </CardContent>
@@ -128,7 +131,7 @@ export function RecurringContent() {
           <CardContent className="p-4">
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Regular income</p>
             <div className="mt-1" data-testid="monthly-income">
-              <Totals map={data.monthlyIncome} />
+              <Totals map={data.monthlyIncome} fallbackCurrency={mainCurrency} />
             </div>
             <p className="text-xs text-muted-foreground mt-1">per month</p>
           </CardContent>

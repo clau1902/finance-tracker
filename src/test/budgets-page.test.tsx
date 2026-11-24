@@ -23,6 +23,7 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/user/currency") return { ok: true, json: async () => ({ currency: "USD" }) };
       if (url === "/api/budgets/copy") return { ok: copyResponse.ok, json: async () => copyResponse.body };
       if (url.startsWith("/api/budgets")) return { ok: true, json: async () => budgetsResponse };
       if (url === "/api/categories") return { ok: true, json: async () => [] };

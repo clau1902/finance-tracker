@@ -33,20 +33,20 @@ export function pruneNotified(notified: Notified, activeBudgetIds: number[]): No
   return Object.fromEntries(Object.entries(notified).filter(([id]) => active.has(id)));
 }
 
-function describe(a: BudgetAlert): { message: string; kind: "error" | "warning" } {
+function describe(a: BudgetAlert, currency: string): { message: string; kind: "error" | "warning" } {
   if (a.level === "over") {
-    return { kind: "error", message: `${a.category} is over budget by ${formatCurrency(a.spent - a.limit)}` };
+    return { kind: "error", message: `${a.category} is over budget by ${formatCurrency(a.spent - a.limit, currency)}` };
   }
   if (a.level === "warning") {
     return {
       kind: "warning",
-      message: `${a.category} is at ${a.pct}% of its budget (${formatCurrency(a.spent)} of ${formatCurrency(a.limit)})`,
+      message: `${a.category} is at ${a.pct}% of its budget (${formatCurrency(a.spent, currency)} of ${formatCurrency(a.limit, currency)})`,
     };
   }
   const over = a.projected !== null ? Math.max(0, a.projected - a.limit) : 0;
   return {
     kind: "warning",
-    message: `${a.category} is on pace to exceed its budget by about ${formatCurrency(over)}`,
+    message: `${a.category} is on pace to exceed its budget by about ${formatCurrency(over, currency)}`,
   };
 }
 
@@ -65,7 +65,7 @@ export function BudgetAlerts() {
     try {
       const res = await fetch("/api/budgets/alerts");
       if (!res.ok) return;
-      const { alerts }: { alerts: BudgetAlert[] } = await res.json();
+      const { alerts, currency = "USD" }: { alerts: BudgetAlert[]; currency?: string } = await res.json();
 
       const stored = loadNotified();
       const notified = pruneNotified(stored, alerts.map((a) => a.budgetId));
@@ -77,7 +77,7 @@ export function BudgetAlerts() {
       }
 
       for (const a of fresh.slice(0, MAX_INDIVIDUAL_TOASTS)) {
-        const { message, kind } = describe(a);
+        const { message, kind } = describe(a, currency);
         toast[kind](message);
       }
       const rest = fresh.length - MAX_INDIVIDUAL_TOASTS;

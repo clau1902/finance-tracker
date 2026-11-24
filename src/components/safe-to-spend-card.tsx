@@ -8,9 +8,11 @@ import { formatCurrency } from "@/lib/format";
 import { TRANSACTIONS_CHANGED_EVENT } from "@/components/budget-alerts";
 import type { SafeToSpend } from "@/lib/safe-to-spend";
 
+type SafeToSpendResponse = SafeToSpend & { currency?: string };
+
 /** Dashboard card: how much of this month's budgets is still free to spend. */
 export function SafeToSpendCard({ currency = "USD" }: { currency?: string }) {
-  const [data, setData] = useState<SafeToSpend | null>(null);
+  const [data, setData] = useState<SafeToSpendResponse | null>(null);
 
   const load = useCallback(() => {
     fetch("/api/budgets/safe-to-spend")
@@ -27,7 +29,7 @@ export function SafeToSpendCard({ currency = "USD" }: { currency?: string }) {
 
   if (!data) return null;
 
-  const money = (n: number) => formatCurrency(n, currency);
+  const money = (n: number) => formatCurrency(n, data.currency ?? currency);
 
   if (!data.hasBudgets) {
     return (
