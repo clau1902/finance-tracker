@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
     tools: {
       getSpendingInsights: tool({
         description:
-          "Figures for suggesting where the user could spend less: average monthly spending per category over the last full months, whether each category is rising or falling, this month so far and where it is heading, recurring payments and subscriptions, categories over budget, and unfinished savings goals with how much per month they need. Everything is in the user's main currency. Use it for any question about cutting costs, saving more or reaching a goal.",
+          "Figures for suggesting where the user could spend less: average monthly spending per category over the last full months, whether each category is rising or falling, this month so far and where it is heading, recurring expenses (each with its category), categories over budget, and unfinished savings goals with how much per month they need. Everything is in the user's main currency. Use it for any question about cutting costs, saving more or reaching a goal.",
         inputSchema: z.object({}),
         execute: async () => getSpendingInsights(userId!, now),
       }),

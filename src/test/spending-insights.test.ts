@@ -48,6 +48,14 @@ describe("computeInsights", () => {
     expect(find(i, "Rent").trend).toBe("steady");
   });
 
+  it("does not bury a big expense that only appeared this month", () => {
+    const i = computeInsights({
+      ...base,
+      spend: [s("2026-09", "Rent", 100, 3), s("2026-10", "Rent", 100, 3), s("2026-11", "Shopping", 400, 7)],
+    });
+    expect(i.categories.map((c) => c.category)).toEqual(["Shopping", "Rent"]);
+  });
+
   it("flags a falling category and a category that is new", () => {
     const i = computeInsights({
       ...base,
@@ -131,7 +139,7 @@ describe("computeInsights", () => {
     expect(i.overBudget).toEqual([{ category: "Dining Out", limit: 80, spent: 90 }]);
   });
 
-  it("totals subscriptions, biggest first, and reports unconverted currencies", () => {
+  it("totals recurring expenses, biggest first, and reports unconverted currencies", () => {
     const i = computeInsights({
       ...base,
       recurring: [
@@ -140,8 +148,8 @@ describe("computeInsights", () => {
       ],
       unconverted: ["TRY"],
     });
-    expect(i.subscriptions.items.map((x) => x.name)).toEqual(["Gym", "Netflix"]);
-    expect(i.subscriptions.totalMonthly).toBe(52.99);
+    expect(i.recurringExpenses.items.map((x) => x.name)).toEqual(["Gym", "Netflix"]);
+    expect(i.recurringExpenses.totalMonthly).toBe(52.99);
     expect(i.notes.join(" ")).toContain("TRY");
   });
 

@@ -51,7 +51,8 @@ export interface Insights {
   averageMonthlySpend: number;
   spentThisMonthSoFar: number;
   categories: CategoryInsight[];
-  subscriptions: { totalMonthly: number; items: InsightInput["recurring"] };
+  /** Everything that repeats (rent and bills as well as streaming and memberships), so each item names its category. */
+  recurringExpenses: { totalMonthly: number; items: InsightInput["recurring"] };
   overBudget: { category: string; limit: number; spent: number }[];
   goals: InsightInput["goals"];
   notes: string[];
@@ -73,7 +74,7 @@ const TREND_RATIO = 0.25;
 /** ...and at least this share of total monthly spending, so tiny categories do not make noise. */
 const TREND_MIN_SHARE = 0.02;
 const MAX_CATEGORIES = 10;
-const MAX_SUBSCRIPTIONS = 10;
+const MAX_RECURRING = 10;
 /** Above this share of spending without a category, advice about categories is unreliable. */
 const UNCATEGORIZED_WARN_SHARE = 0.2;
 
@@ -127,10 +128,13 @@ export function computeInsights(input: InsightInput): Insights {
         budget: budget ? { limit: budget.limit, spent: budget.spent, over: budget.spent > budget.limit } : null,
       };
     })
-    .sort((a, b) => b.averagePerMonth - a.averagePerMonth || b.thisMonthSoFar - a.thisMonthSoFar)
+    .sort(
+      // Biggest first, by the larger of the usual month and this month so far, so a new big expense is not buried.
+      (a, b) => Math.max(b.averagePerMonth, b.thisMonthSoFar) - Math.max(a.averagePerMonth, a.thisMonthSoFar)
+    )
     .slice(0, MAX_CATEGORIES);
 
-  const subscriptions = [...input.recurring].sort((a, b) => b.monthly - a.monthly);
+  const recurringExpenses = [...input.recurring].sort((a, b) => b.monthly - a.monthly);
 
   const notes: string[] = [];
   if (historyMonths === 0) notes.push("There is no spending in the previous three months, so there are no averages or trends yet.");
@@ -153,9 +157,9 @@ export function computeInsights(input: InsightInput): Insights {
     averageMonthlySpend: round2(averageMonthlySpend),
     spentThisMonthSoFar: round2(rows.reduce((sum, r) => sum + r.now, 0)),
     categories,
-    subscriptions: {
-      totalMonthly: round2(subscriptions.reduce((sum, s) => sum + s.monthly, 0)),
-      items: subscriptions.slice(0, MAX_SUBSCRIPTIONS),
+    recurringExpenses: {
+      totalMonthly: round2(recurringExpenses.reduce((sum, s) => sum + s.monthly, 0)),
+      items: recurringExpenses.slice(0, MAX_RECURRING),
     },
     overBudget: input.budgets
       .filter((b) => b.spent > b.limit)
