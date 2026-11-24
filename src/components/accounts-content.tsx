@@ -302,7 +302,8 @@ export function AccountsContent() {
               <label htmlFor="main-currency">Main currency (used for budgets)</label>
               <Select value={mainCurrency} onValueChange={handleMainCurrencyChange}>
                 <SelectTrigger id="main-currency" className="h-7 w-24 text-xs">
-                  <SelectValue />
+                  {/* Only the code when closed; the list shows code and name. */}
+                  <SelectValue>{mainCurrency}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {CURRENCIES.map((c) => (
