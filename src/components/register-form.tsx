@@ -96,8 +96,12 @@ export function RegisterForm() {
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="currency">Your currency</Label>
-        <Select value={form.currency} onValueChange={(v) => setForm({ ...form, currency: v })}>
-          <SelectTrigger id="currency">
+        <Select value={form.currency} onValueChange={(v) => {
+            setForm({ ...form, currency: v });
+            setError("");
+          }}
+        >
+          <SelectTrigger id="currency" className="w-full">
             {/* Only the code once chosen; the list shows code and name. */}
             <SelectValue placeholder="Choose your currency">{form.currency || undefined}</SelectValue>
           </SelectTrigger>
