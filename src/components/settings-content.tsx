@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { signOut } from "next-auth/react";
-import { Download, Trash2 } from "lucide-react";
+import { Bot, Download, Trash2 } from "lucide-react";
+import { useAiAssistant } from "@/hooks/useAiAssistant";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -129,6 +130,47 @@ function DeleteAccount() {
   );
 }
 
+function AiAssistantSetting() {
+  const ai = useAiAssistant();
+  const [busy, setBusy] = useState(false);
+
+  // Nothing to choose where the assistant is not set up.
+  if (ai.state === "loading" || ai.state === "unavailable") return null;
+  const on = ai.state === "on";
+
+  const toggle = async () => {
+    setBusy(true);
+    const problem = await ai.setEnabled(!on);
+    setBusy(false);
+    if (problem) toast.error(problem);
+    else toast.success(on ? "The assistant is turned off" : "The assistant is turned on");
+  };
+
+  return (
+    <Card className="border-border/60 shadow-sm">
+      <CardContent className="p-5 space-y-3">
+        <div>
+          <h2 className="font-semibold">AI assistant</h2>
+          <p className="text-sm text-muted-foreground mt-1">
+            The assistant answers questions about your money and suggests where you could spend less. To answer, your
+            questions and the figures needed (merchant names, amounts, categories, balances, budgets and goals) are
+            sent to Anthropic, an AI company. Your password, email address and bank login never are.
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <Button variant={on ? "outline" : "default"} className="gap-2" onClick={toggle} disabled={busy}>
+            <Bot className="w-4 h-4" />
+            {on ? "Turn off" : "Turn on"}
+          </Button>
+          <span className="text-sm text-muted-foreground" data-testid="ai-status">
+            {on ? "On" : "Off"}
+          </span>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function DownloadData() {
   const [busy, setBusy] = useState(false);
 
@@ -185,6 +227,7 @@ export function SettingsContent() {
         <h1 className="text-2xl font-semibold">Settings</h1>
         <p className="text-sm text-muted-foreground mt-1">Your data and your account.</p>
       </div>
+      <AiAssistantSetting />
       <DownloadData />
       <DeleteAccount />
     </div>

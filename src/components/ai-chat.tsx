@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { friendlyChatError } from "@/lib/chat-error";
+import { useAiAssistant } from "@/hooks/useAiAssistant";
+import Link from "next/link";
 
 const STARTERS = [
   "Where could I spend less?",
@@ -29,6 +31,9 @@ export function AiChat() {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const { messages, sendMessage, status, error } = useChat();
+  const ai = useAiAssistant();
+  const [consentError, setConsentError] = useState("");
+  const [turningOn, setTurningOn] = useState(false);
   const isLoading = status === "streaming" || status === "submitted";
 
   useEffect(() => {
@@ -48,6 +53,18 @@ export function AiChat() {
   }
 
   const isEmpty = messages.length === 0;
+
+  async function turnOn() {
+    setTurningOn(true);
+    setConsentError("");
+    const problem = await ai.setEnabled(true);
+    setTurningOn(false);
+    if (problem) setConsentError(problem);
+  }
+
+  // Not set up on this installation (or not loaded yet): there is nothing to offer.
+  if (ai.state === "loading" || ai.state === "unavailable") return null;
+  const agreed = ai.state === "on";
 
   return (
     <>
@@ -80,6 +97,32 @@ export function AiChat() {
             <span className="ml-auto text-xs text-muted-foreground">AI-powered</span>
           </div>
 
+          {!agreed && (
+            <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-3 text-sm" data-testid="ai-consent">
+              <Bot className="h-8 w-8 text-primary/60" />
+              <p className="font-medium">Turn on the assistant?</p>
+              <p className="leading-relaxed">
+                It answers using an AI service run by Anthropic. When you ask something, your question and the
+                figures needed to answer it (merchant names, amounts, categories, balances, budgets and goals) are
+                sent to Anthropic. Your password, email address and bank login never are.
+              </p>
+              <p className="text-xs text-muted-foreground">
+                You can turn it off at any time in <Link href="/settings" className="underline">Settings</Link>.
+              </p>
+              <div className="flex gap-2 pt-1">
+                <Button onClick={turnOn} disabled={turningOn} size="sm">
+                  {turningOn ? "Turning on..." : "Turn on the assistant"}
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setOpen(false)}>
+                  Not now
+                </Button>
+              </div>
+              {consentError && <p className="text-xs text-destructive" role="alert">{consentError}</p>}
+            </div>
+          )}
+
+          {agreed && (
+          <>
           {/* Messages */}
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {isEmpty ? (
@@ -201,6 +244,8 @@ export function AiChat() {
             Answers come from an AI service (Anthropic). To answer, your questions and the related figures
             (amounts, merchants, categories, balances) are sent to it. Never your password or bank login.
           </p>
+          </>
+          )}
         </div>
       )}
     </>

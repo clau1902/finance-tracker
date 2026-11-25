@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { friendlyChatError, ASSISTANT_UNAVAILABLE } from "@/lib/chat-error";
+import { friendlyChatError, ASSISTANT_UNAVAILABLE, ASSISTANT_OFF } from "@/lib/chat-error";
 
 describe("friendlyChatError", () => {
   it("hides provider errors, however they arrive", () => {
@@ -26,5 +26,9 @@ describe("friendlyChatError", () => {
 
   it("keeps the message the route sends for provider failures", () => {
     expect(friendlyChatError(ASSISTANT_UNAVAILABLE)).toBe(ASSISTANT_UNAVAILABLE);
+  });
+
+  it("says so plainly when the assistant is turned off", () => {
+    expect(friendlyChatError(JSON.stringify({ error: ASSISTANT_OFF }))).toBe(ASSISTANT_OFF);
   });
 });

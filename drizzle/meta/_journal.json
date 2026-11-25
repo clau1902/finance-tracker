@@ -71,6 +71,13 @@
       "when": 1795523314956,
       "tag": "0009_savings_goals",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795631432455,
+      "tag": "0010_ai_assistant_consent",
+      "breakpoints": true
     }
   ]
 }

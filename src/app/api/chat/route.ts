@@ -12,7 +12,8 @@ import { getBudgetsWithSpent } from "@/lib/budget-spend";
 import { getUserCurrency } from "@/lib/user-currency";
 import { getSpendingInsights } from "@/lib/spending-insights-data";
 import { CHAT_SYSTEM_PROMPT } from "@/lib/chat-prompt";
-import { ASSISTANT_UNAVAILABLE } from "@/lib/chat-error";
+import { ASSISTANT_UNAVAILABLE, ASSISTANT_OFF } from "@/lib/chat-error";
+import { hasAiConsent, isAiConfigured } from "@/lib/ai-consent";
 import { parseDate, parseRangeEnd, monthStartUTC, monthEndUTC } from "@/lib/dates";
 
 export const maxDuration = 30;
@@ -43,6 +44,17 @@ export async function POST(req: NextRequest) {
   } catch {
     return Response.json({ error: "Invalid JSON body" }, { status: 400 });
   }
+
+  // The assistant only exists where an AI key is set up, and it sends the user's questions and
+  // related figures to an outside service, so it only runs for people who agreed to that.
+  // (Both are checked after the input is validated.)
+  if (!isAiConfigured()) {
+    return Response.json({ error: ASSISTANT_UNAVAILABLE }, { status: 503 });
+  }
+  if (!(await hasAiConsent(userId!))) {
+    return Response.json({ error: ASSISTANT_OFF }, { status: 403 });
+  }
+
   const now = new Date();
 
   try {

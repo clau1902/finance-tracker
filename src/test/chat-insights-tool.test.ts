@@ -6,6 +6,9 @@ import type { LanguageModelV3StreamPart } from "@ai-sdk/provider";
 
 const h = vi.hoisted(() => ({
   failProvider: false,
+  configured: true,
+  consent: true,
+  modelCalls: 0,
   calls: [] as { system: string; toolNames: string[]; sawToolResult: boolean }[],
   insights: vi.fn(),
 }));
@@ -16,6 +19,7 @@ vi.mock("@/lib/api", () => ({
   validateOrigin: () => true,
 }));
 vi.mock("@/lib/db", () => ({ db: {} }));
+vi.mock("@/lib/ai-consent", () => ({ isAiConfigured: () => h.configured, hasAiConsent: async () => h.consent }));
 vi.mock("@/lib/budget-spend", () => ({ getBudgetsWithSpent: async () => [] }));
 vi.mock("@/lib/user-currency", () => ({ getUserCurrency: async () => "EUR" }));
 vi.mock("@/lib/spending-insights-data", () => ({ getSpendingInsights: h.insights }));
@@ -30,6 +34,7 @@ vi.mock("@ai-sdk/anthropic", () => ({
   anthropic: () =>
     new MockLanguageModelV3({
       doStream: async (options) => {
+        h.modelCalls++;
         if (h.failProvider) throw new Error("invalid x-api-key sk-ant-secret");
         const prompt = options.prompt as { role: string; content: unknown }[];
         const system = String(prompt.find((m) => m.role === "system")?.content ?? "");
@@ -68,6 +73,9 @@ const ask = () =>
 beforeEach(() => {
   h.calls = [];
   h.failProvider = false;
+  h.configured = true;
+  h.consent = true;
+  h.modelCalls = 0;
   h.insights.mockReset();
   h.insights.mockResolvedValue({ currency: "EUR", categories: [{ category: "Dining Out", averagePerMonth: 220 }] });
 });
@@ -102,5 +110,28 @@ describe("chat: suggestions to spend less", () => {
     expect(body).not.toContain("sk-ant");
     expect(log.mock.calls.flat().join(" ")).toContain("x-api-key"); // the real cause is still logged for the owner
     log.mockRestore();
+  });
+
+  it("does not run, or send anything to the AI service, until the user has agreed", async () => {
+    h.consent = false;
+    const res = await ask();
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("The assistant is turned off. Turn it on to use it.");
+    expect(h.modelCalls).toBe(0);
+    expect(h.insights).not.toHaveBeenCalled();
+  });
+
+  it("does not run where there is no AI key", async () => {
+    h.configured = false;
+    const res = await ask();
+    expect(res.status).toBe(503);
+    expect(h.modelCalls).toBe(0);
+  });
+
+  it("runs once the user has agreed", async () => {
+    const res = await ask();
+    expect(res.status).toBe(200);
+    await res.text();
+    expect(h.modelCalls).toBeGreaterThan(0);
   });
 });

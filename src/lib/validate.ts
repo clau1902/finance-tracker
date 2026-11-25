@@ -123,3 +123,5 @@ export const goalPatchSchema = z
 
 /** Deleting an account asks for the password again, so a forgotten open session cannot do it. */
 export const deleteAccountSchema = z.object({ password: z.string().min(1).max(200) });
+
+export const aiConsentSchema = z.object({ enabled: z.boolean() });

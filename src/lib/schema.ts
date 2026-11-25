@@ -34,6 +34,9 @@ export const users = pgTable("users", {
   password: text("password").notNull(),
   // The user's main currency: budgets are set in it and the dashboard defaults to it.
   currency: text("currency").notNull().default("USD"),
+  // When the user agreed to use the AI assistant, which sends their questions and related
+  // figures to an outside service. Null means they have not (the assistant is off for them).
+  aiConsentAt: timestamp("ai_consent_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

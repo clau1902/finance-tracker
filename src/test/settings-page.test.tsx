@@ -8,15 +8,24 @@ vi.mock("sonner", () => ({ toast }));
 
 import { SettingsContent } from "@/components/settings-content";
 
+let aiSetting = { available: true, enabled: false };
 let exportResponse: { ok: boolean; body?: unknown } = { ok: true };
 let deleteResponse: { ok: boolean; body: unknown } = { ok: true, body: { success: true, bankConnectionsCancelled: 0, bankConnectionsNotCancelled: 0 } };
-const calls = () => (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls as [string, RequestInit | undefined][];
+const allCalls = () => (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls as [string, RequestInit | undefined][];
+// The assistant setting is loaded on every render of the page; the other tests care about everything else.
+const calls = () => allCalls().filter(([url]) => url !== "/api/user/ai");
 
 beforeEach(() => {
   vi.clearAllMocks();
   deleteResponse = { ok: true, body: { success: true, bankConnectionsCancelled: 0, bankConnectionsNotCancelled: 0 } };
   exportResponse = { ok: true };
+  aiSetting = { available: true, enabled: false };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/user/ai" && init?.method === "PATCH") {
+      aiSetting = { ...aiSetting, enabled: JSON.parse(String(init.body)).enabled };
+      return { ok: true, json: async () => aiSetting };
+    }
+    if (url === "/api/user/ai") return { ok: true, json: async () => aiSetting };
     if (url === "/api/user/export")
       return {
         ok: exportResponse.ok,
@@ -113,5 +122,30 @@ describe("Settings: download my data", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Too many requests. Please try again later."));
     expect(clicked).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe("Settings: AI assistant", () => {
+  it("is hidden where the assistant is not set up", async () => {
+    aiSetting = { available: false, enabled: false };
+    render(<SettingsContent />);
+    await waitFor(() => expect(allCalls().some(([u]) => u === "/api/user/ai")).toBe(true));
+    expect(screen.queryByText("AI assistant")).toBeNull();
+  });
+
+  it("explains what is sent, starts off, and turns on and off", async () => {
+    render(<SettingsContent />);
+    expect(await screen.findByText("AI assistant")).toBeTruthy();
+    expect(screen.getByText(/sent to Anthropic/)).toBeTruthy();
+    expect(screen.getByTestId("ai-status").textContent).toBe("Off");
+
+    fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+    await waitFor(() => expect(screen.getByTestId("ai-status").textContent).toBe("On"));
+    expect(toast.success).toHaveBeenCalledWith("The assistant is turned on");
+    expect(JSON.parse(String(allCalls().find(([, i]) => i?.method === "PATCH")![1]!.body))).toEqual({ enabled: true });
+
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    await waitFor(() => expect(screen.getByTestId("ai-status").textContent).toBe("Off"));
+    expect(toast.success).toHaveBeenCalledWith("The assistant is turned off");
   });
 });
