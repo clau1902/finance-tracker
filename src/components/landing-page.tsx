@@ -53,8 +53,8 @@ export function LandingPage() {
 
         <p className="mt-6 text-lg text-muted-foreground max-w-xl leading-relaxed">
           FinanceTrack is a free, self-hosted finance app. Set budgets, track
-          every account, and visualize your spending — with zero monthly fees
-          and complete data privacy.
+          every account, and visualize your spending — with zero monthly fees,
+          and your data kept in your own database.
         </p>
 
         <div className="flex items-center gap-3 mt-8">

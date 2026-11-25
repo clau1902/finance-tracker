@@ -1,11 +1,13 @@
 services:
-  # Mailpit — local SMTP + web UI for testing emails
+  # Mailpit — catches emails (password resets) when no real SMTP server is configured.
+  # Its inbox shows every reset link in clear, so it is only reachable from this machine.
+  # On a server, set SMTP_HOST (see .env.docker.example) and remove this service.
   mailpit:
     image: axllent/mailpit:v1.21
     restart: unless-stopped
     ports:
-      - "8025:8025"   # web UI
-      - "1025:1025"   # SMTP
+      - "127.0.0.1:8025:8025"   # web UI, this machine only
+      - "127.0.0.1:1025:1025"   # SMTP, this machine only
 
   # PostgreSQL database with persistent volume
   db:
@@ -37,10 +39,15 @@ services:
       AUTH_SECRET: ${AUTH_SECRET}
       AUTH_URL: ${AUTH_URL:-http://localhost:3000}
       NODE_ENV: production
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
-      BANK_TOKEN_KEY: ${BANK_TOKEN_KEY}
-      SMTP_HOST: mailpit
-      SMTP_PORT: "1025"
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      BANK_TOKEN_KEY: ${BANK_TOKEN_KEY:-}
+      TRUELAYER_CLIENT_ID: ${TRUELAYER_CLIENT_ID:-}
+      TRUELAYER_CLIENT_SECRET: ${TRUELAYER_CLIENT_SECRET:-}
+      TRUELAYER_SANDBOX: ${TRUELAYER_SANDBOX:-true}   # anything but "false" means sandbox
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-FinanceTrack <noreply@financetrack.local>}
     depends_on:
       db:
