@@ -22,7 +22,8 @@ FinanceTrack helps people make a budget, understand where their money goes, and 
 - **Transactions** — add, edit and delete; search, filters and date presets; inline category changes (which teach the merchant rules); CSV export; per-account currencies
 - **Accounts** — manual or bank-connected; retire accounts without losing history; net worth; one **main currency** per user (chosen at sign-up) in which budgets are set, with spending in other currencies converted at today's rate
 - **Categories** — income and expense categories with colours
-- **AI assistant** — optional chat that answers questions about your data and suggests where you could spend less. It sends data to an outside service: read [Privacy](#privacy-and-your-users-data) first
+- **AI assistant** — optional chat that answers questions about your data and suggests where you could spend less. It is opt-in for each user and sends data to an outside service: read [Privacy](#privacy-and-your-users-data) first
+- **Settings** — download everything the app holds about you as one file, delete your account (password required; bank connections are cancelled at TrueLayer on a best-effort basis), and turn the AI assistant on or off
 - **Dark mode and mobile layout**
 
 ---
@@ -78,10 +79,10 @@ If you run FinanceTrack for other people, **you** decide why and how their data 
 
 | Data | Details |
 |---|---|
-| Account | name, email address, password (bcrypt hash only), main currency |
+| Account | name, email address (stored in lowercase), password (bcrypt hash only), main currency, when the address was confirmed, and when (if ever) the user agreed to use the AI assistant |
 | Finances | accounts (name, type, balance, currency), transactions (description, amount, date, category, notes), categories, budgets, savings goals, merchant rules learned from the user's corrections |
 | Bank connection | access and refresh tokens (encrypted), the bank's account id, last sync time, and the imported transactions (the last 90 days at connection, then new ones) |
-| Password reset | one-time reset tokens, valid for one hour |
+| Password reset and email confirmation | one-time reset tokens (valid for one hour) and confirmation links (valid for 24 hours; only a hash of the link is stored) |
 | In the browser | a session cookie (needed to stay signed in) and the theme choice. No analytics, advertising or tracking cookies |
 
 Server logs mostly hold errors, but a failed database query can include the values it was run with, so treat the logs as sensitive and do not keep them forever. Your reverse proxy's access log will contain IP addresses; decide how long you keep it.
@@ -91,7 +92,7 @@ Server logs mostly hold errors, but a failed database query can include the valu
 | Service | When | What it receives |
 |---|---|---|
 | **TrueLayer** | only when a user connects a bank | The user signs in at their bank through TrueLayer's screens; this app never sees the bank password. TrueLayer shows its own [terms](https://truelayer.com/enduser_tos) and [privacy policy](https://truelayer.com/privacy). Check with TrueLayer what they require from you as their customer, and whether you need a data-processing agreement |
-| **Anthropic** | only when the user asks the AI assistant something and `ANTHROPIC_API_KEY` is set | the user's message and the data looked up to answer it (see below) |
+| **Anthropic** | only when a user who has turned the assistant on asks it something, and `ANTHROPIC_API_KEY` is set | the user's message and the data looked up to answer it (see below) |
 | **Your SMTP provider** | password reset emails | the user's email address and the reset link |
 | **Frankfurter** (exchange rates) | only when a user has accounts in a currency other than their main one | a currency code. No personal data, but your server's IP address |
 
@@ -99,30 +100,41 @@ Fonts are bundled when the app is built, and the page's content security policy 
 
 ### The AI assistant
 
-The assistant (the round button at the bottom right) only works when `ANTHROPIC_API_KEY` is set. It uses Anthropic's API, so **what a user asks it leaves your server**:
+The assistant (the round button at the bottom right) exists only when `ANTHROPIC_API_KEY` is set; without it the button is not shown at all. It uses Anthropic's API, so **what a user asks it leaves your server**, and it is **off for every user until they turn it on**: the first time they open it they are told what is sent and asked to agree, and they can turn it off again in Settings. The chat route refuses requests from anyone who has not agreed, so this cannot be skipped from the browser.
 
 - **Sent:** the user's messages, and the data the assistant looks up to answer them: transaction descriptions (merchant names), amounts and dates, categories, account names and balances, budgets, savings goals, recurring payments, and totals and averages worked out from them. The date is added to every request.
 - **Never sent:** passwords, email addresses, bank tokens, or anything else stored on the account. The assistant's tools only return the fields above.
-- **Only when asked:** data is looked up when a question needs it, not in the background. Without `ANTHROPIC_API_KEY`, nothing is sent.
-- **Not stored by the app:** the conversation lives in the browser tab and is gone on reload.
+- **Only when asked:** data is looked up when a question needs it, not in the background.
+- **Not stored by the app:** the conversation lives in the browser tab and is gone on reload. Only the time the user agreed is stored.
 - **Anthropic's side:** according to [Anthropic's API data retention page](https://platform.claude.com/docs/en/build-with-claude/api-and-data-retention) and privacy centre, API inputs and outputs are deleted from their systems within 30 days by default, and API data is not used to train models unless you opt in. Terms change and can differ by agreement, so read the current terms yourself before relying on this. Because Anthropic is a US company, also check how it covers transfers of European users' data.
 
-Users see a short version of this under the chat box. Provider errors (a bad key, an outage) are written to the server log; the chat only shows "The assistant is unavailable right now". To switch the assistant off, leave `ANTHROPIC_API_KEY` empty.
+Provider errors (a bad key, an outage) are written to the server log; the chat only shows "The assistant is unavailable right now". To switch the assistant off for everyone, leave `ANTHROPIC_API_KEY` empty.
+
+### What users can do themselves
+
+In **Settings**, every user can download all their data (one JSON file: accounts, transactions, budgets, categories, goals and merchant rules; never the password hash or bank tokens), delete their account, and turn the AI assistant on or off. Deleting an account asks for the password again and removes everything linked to it in one step (accounts, transactions, budgets, categories, goals, merchant rules, tokens). Before that, the app asks TrueLayer to cancel each bank connection. That call follows TrueLayer's documentation but has only been tested against mocks, so check it in the sandbox before relying on it. If it fails, the user is told, and the connection lapses on its own.
+
+Email addresses are treated without regard to capital letters (`Ana@Example.com` and `ana@example.com` are the same person), and a unique index stops two accounts for one address.
+
+### Email confirmation
+
+By default anyone can sign up with any address. To make people prove an address is theirs, set `REQUIRE_EMAIL_VERIFICATION=true`: new users get a one-time link by email (valid 24 hours) and cannot sign in until they click it; the sign-in page offers to send a new link, and a completed password reset also confirms the address. **Only turn this on once real email sending works** (see `SMTP_*` below), or nobody can finish signing up. People who already had an account when this was added count as confirmed.
 
 ### Not built yet
 
 These are things a service for other people usually needs, and the app does not have them yet:
 
-- **Deleting an account or downloading all data.** Users can export their transactions as CSV, but cannot delete their account or export everything (budgets, goals, accounts) themselves. Until that exists you have to handle such requests by hand. `DELETE FROM users WHERE email = '...'` removes the user and everything linked to them in one step (accounts, transactions, budgets, categories, goals, merchant rules, reset tokens). Also remove them from backups on your own schedule, and revoke their bank access at TrueLayer.
-- **Per-user consent for the AI assistant.** When a key is set, it is available to every signed-in user.
-- **Revoking bank access at TrueLayer when a user deletes a connected account.** The app deletes its own copy of the credentials; the consent at the bank lapses on its own (TrueLayer's documentation gives about 90 days).
 - **Privacy policy and terms pages** inside the app. Write them for your installation and link them from the sign-up page.
+- **A retention rule.** Data is kept until the user deletes their account (nothing removes inactive accounts), and backups need their own rule.
+- **Hashed password-reset tokens.** Reset tokens (valid one hour) are stored as they are, unlike confirmation links, so anyone who can read a copy of the database could use an unexpired one. Used and expired reset tokens are not purged either.
+- **Quiet logs.** A failed database query can write the values it was run with into the server log.
+- **A minimum-age check** at sign-up.
 
 ### Before you invite other people
 
-1. Write a privacy policy that names you as the responsible party and covers the tables above, how long you keep data, how people can ask for access or deletion, and how to complain to the data-protection authority.
-2. Decide whether to enable the AI assistant at all, and tell users clearly if you do.
-3. Use a real SMTP provider (see below) and keep the bundled Mailpit inbox off the internet.
+1. Write a privacy policy that names you as the responsible party and covers the tables above, how long you keep data, how people can use Settings (or contact you) to get their data or have it deleted, and how to complain to the data-protection authority.
+2. Decide whether to enable the AI assistant at all. If you do, each user is asked before they can use it, but your policy should say it exists.
+3. Use a real SMTP provider (see below), switch on `REQUIRE_EMAIL_VERIFICATION=true`, and keep the bundled Mailpit inbox off the internet.
 4. Run over HTTPS, back up the database, and keep `BANK_TOKEN_KEY` somewhere separate from the backups.
 5. Have a plan for a data breach: who you tell, and how fast (72 hours to the authority under the GDPR).
 
@@ -239,6 +251,9 @@ TRUELAYER_SANDBOX=true
 
 # AI assistant (optional; see "Privacy and your users' data")
 ANTHROPIC_API_KEY=your-anthropic-api-key
+
+# Make new users confirm their email before signing in (needs working SMTP above)
+# REQUIRE_EMAIL_VERIFICATION=true
 ```
 
 Generate each secret with:
@@ -312,11 +327,11 @@ src/
 │   │   ├── goals/        # Savings goals
 │   │   ├── recurring/    # Recurring payments found in the history
 │   │   ├── truelayer/    # Bank connect, callback, sync
-│   │   ├── user/         # Main currency
+│   │   ├── user/         # Main currency, AI assistant setting, data export, account deletion
 │   │   ├── dashboard/    # Aggregated dashboard data
 │   │   └── chat/         # AI assistant (streams from Anthropic)
-│   ├── auth/             # Sign-in, register, password reset pages
-│   └── dashboard/ transactions/ budgets/ recurring/ goals/ accounts/ categories/
+│   ├── auth/             # Sign-in, register, password reset and email confirmation pages
+│   └── dashboard/ transactions/ budgets/ recurring/ goals/ accounts/ categories/ settings/
 ├── components/           # UI components (the page logic lives in *-content.tsx files)
 ├── lib/
 │   ├── schema.ts         # Drizzle schema
@@ -329,7 +344,8 @@ src/
 │   ├── budget-*.ts, safe-to-spend.ts, recurring*.ts, goals*.ts       # Budget maths and the features built on it
 │   ├── spending-insights*.ts, chat-prompt.ts    # Figures and rules for the AI assistant
 │   ├── fx.ts, currencies.ts, user-currency.ts   # Main currency and exchange rates
-│   ├── email.ts          # Password-reset email (SMTP)
+│   ├── email.ts, email-verification.ts   # Password-reset and confirmation emails (SMTP)
+│   ├── user-export.ts, bank-revoke.ts, ai-consent.ts    # Data download, bank access cancellation, AI opt-in
 │   └── rate-limit.ts     # In-memory rate limiter
 ├── auth.ts               # Full NextAuth config (Node.js runtime)
 ├── auth.config.ts        # Edge-safe auth config (used in proxy)
@@ -351,6 +367,7 @@ drizzle/                  # Database migrations, applied automatically at startu
    - `BANK_TOKEN_KEY` — required to connect banks (`openssl rand -base64 32`)
    - `TRUELAYER_CLIENT_ID` / `TRUELAYER_CLIENT_SECRET` / `TRUELAYER_SANDBOX=false` — if using Open Banking
    - `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` — **a real SMTP provider.** Without it, reset emails go to the bundled Mailpit container and users never receive them. Use port 587 (STARTTLS)
+   - `REQUIRE_EMAIL_VERIFICATION=true` — recommended for any installation other people can sign up to, once SMTP works
    - `ANTHROPIC_API_KEY` — only if you want the AI assistant on (see [Privacy](#privacy-and-your-users-data)); leave empty to switch it off
 
 2. Remove the `mailpit` service from `docker-compose.yml` once SMTP is configured. Its inbox shows every reset link in clear; the compose file only exposes it on this machine, but there is no reason to run it.
