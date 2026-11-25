@@ -15,6 +15,7 @@ import {
   Tags,
   Repeat,
   Target,
+  Settings,
   Sun,
   Moon,
   Menu,
@@ -34,6 +35,7 @@ const navItems = [
   { href: "/goals", label: "Goals", icon: Target },
   { href: "/accounts", label: "Accounts", icon: Wallet },
   { href: "/categories", label: "Categories", icon: Tags },
+  { href: "/settings", label: "Settings", icon: Settings },
 ];
 
 interface BudgetAlert {

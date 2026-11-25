@@ -153,6 +153,20 @@ export async function refreshAccessToken(
   return toTokenSet(await res.json());
 }
 
+/**
+ * Asks TrueLayer to delete the stored credential for a bank connection, which
+ * ends our access to the user's bank data. Throws if TrueLayer refuses or does
+ * not answer in time.
+ */
+export async function deleteCredential(accessToken: string): Promise<void> {
+  const res = await fetch(`${TRUELAYER_AUTH_URL}/api/delete`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(`TrueLayer credential deletion failed: ${res.status}`);
+}
+
 async function dataGet<T>(accessToken: string, path: string): Promise<T> {
   const res = await fetch(`${TRUELAYER_API_URL}${path}`, {
     headers: { Authorization: `Bearer ${accessToken}` },

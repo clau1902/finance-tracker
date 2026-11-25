@@ -120,3 +120,6 @@ export const goalPatchSchema = z
     deadline: calendarDay.nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, "Nothing to change");
+
+/** Deleting an account asks for the password again, so a forgotten open session cannot do it. */
+export const deleteAccountSchema = z.object({ password: z.string().min(1).max(200) });
