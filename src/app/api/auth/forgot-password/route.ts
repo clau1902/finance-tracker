@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { users, passwordResetTokens } from "@/lib/schema";
-import { eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { sendPasswordResetEmail } from "@/lib/email";
 import { z } from "zod";
 import crypto from "crypto";
 
-const schema = z.object({ email: z.string().email() });
+const schema = z.object({ email: z.string().trim().toLowerCase().email() });
 
 export async function POST(req: NextRequest) {
   let body: unknown;
@@ -27,7 +27,8 @@ export async function POST(req: NextRequest) {
   const [user] = await db
     .select({ id: users.id, email: users.email })
     .from(users)
-    .where(eq(users.email, email.toLowerCase()))
+    .where(sql`lower(${users.email}) = ${email}`)
+    .orderBy(asc(users.id))
     .limit(1);
 
   if (user) {

@@ -2,16 +2,7 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { authConfig } from "./auth.config";
-import { db } from "@/lib/db";
-import { users } from "@/lib/schema";
-import { eq } from "drizzle-orm";
-import bcrypt from "bcryptjs";
-import { z } from "zod";
-
-const credentialsSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
-});
+import { authenticate } from "@/lib/credentials-auth";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
@@ -24,20 +15,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
       async authorize(credentials) {
         try {
-          const parsed = credentialsSchema.safeParse(credentials);
-          if (!parsed.success) return null;
-
-          const [user] = await db
-            .select()
-            .from(users)
-            .where(eq(users.email, parsed.data.email));
-
-          if (!user) return null;
-
-          const valid = await bcrypt.compare(parsed.data.password, user.password);
-          if (!valid) return null;
-
-          return { id: String(user.id), email: user.email, name: user.name };
+          return await authenticate(credentials);
         } catch (err) {
           console.error("[auth] authorize error:", err);
           return null;

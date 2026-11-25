@@ -90,7 +90,8 @@ export const categoryPatchSchema = z.object({
 
 export const registerSchema = z.object({
   name: z.string().min(1).max(100),
-  email: z.string().email(),
+  // Stored lowercase: capital letters never make an address a different person's.
+  email: z.string().trim().toLowerCase().email(),
   password: z
     .string()
     .min(12, "Password must be at least 12 characters")

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { users, categories, accounts } from "@/lib/schema";
-import { eq } from "drizzle-orm";
+import { sql } from "drizzle-orm";
+import { isUniqueViolation } from "@/lib/db-errors";
 import { registerSchema } from "@/lib/validate";
 import { applyRateLimit, validateOrigin } from "@/lib/api";
 
@@ -42,13 +43,20 @@ export async function POST(req: NextRequest) {
 
     const { name, email, password, currency } = result.data;
 
-    const [existing] = await db.select().from(users).where(eq(users.email, email));
+    const [existing] = await db.select().from(users).where(sql`lower(${users.email}) = ${email}`);
     if (existing) {
       return NextResponse.json({ error: "Email already in use" }, { status: 409 });
     }
 
     const hashed = await bcrypt.hash(password, 12);
-    const [user] = await db.insert(users).values({ name, email, password: hashed, currency }).returning();
+    let user;
+    try {
+      [user] = await db.insert(users).values({ name, email, password: hashed, currency }).returning();
+    } catch (err) {
+      // Two sign-ups for the same address at the same moment: the database lets only one through.
+      if (isUniqueViolation(err)) return NextResponse.json({ error: "Email already in use" }, { status: 409 });
+      throw err;
+    }
 
     // Seed default categories and a starter account for new users
     await db.insert(categories).values(

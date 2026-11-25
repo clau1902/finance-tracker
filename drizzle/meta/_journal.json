@@ -78,6 +78,13 @@
       "when": 1795631432455,
       "tag": "0010_ai_assistant_consent",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795631742150,
+      "tag": "0011_users_email_lowercase",
+      "breakpoints": true
     }
   ]
 }
