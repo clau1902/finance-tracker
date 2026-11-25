@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { signOut } from "next-auth/react";
-import { Trash2 } from "lucide-react";
+import { Download, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -128,6 +129,55 @@ function DeleteAccount() {
   );
 }
 
+function DownloadData() {
+  const [busy, setBusy] = useState(false);
+
+  const download = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/user/export");
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.error ?? "Could not download your data");
+        return;
+      }
+      const blob = await res.blob();
+      const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "financetrack-data.json";
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast.success("Your data was downloaded");
+    } catch {
+      toast.error("Could not download your data");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card className="border-border/60 shadow-sm">
+      <CardContent className="p-5 space-y-3">
+        <div>
+          <h2 className="font-semibold">Download my data</h2>
+          <p className="text-sm text-muted-foreground mt-1">
+            One file with everything this app holds about you: your accounts, transactions, budgets, categories and
+            savings goals. It does not include your password or bank access tokens.
+          </p>
+        </div>
+        <Button variant="outline" className="gap-2" onClick={download} disabled={busy}>
+          <Download className="w-4 h-4" />
+          {busy ? "Preparing..." : "Download my data"}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function SettingsContent() {
   return (
     <div className="p-6 space-y-5 max-w-2xl">
@@ -135,6 +185,7 @@ export function SettingsContent() {
         <h1 className="text-2xl font-semibold">Settings</h1>
         <p className="text-sm text-muted-foreground mt-1">Your data and your account.</p>
       </div>
+      <DownloadData />
       <DeleteAccount />
     </div>
   );

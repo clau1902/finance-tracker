@@ -3,16 +3,27 @@ import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/re
 
 const auth = vi.hoisted(() => ({ signOut: vi.fn() }));
 vi.mock("next-auth/react", () => ({ signOut: auth.signOut }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast }));
 
 import { SettingsContent } from "@/components/settings-content";
 
+let exportResponse: { ok: boolean; body?: unknown } = { ok: true };
 let deleteResponse: { ok: boolean; body: unknown } = { ok: true, body: { success: true, bankConnectionsCancelled: 0, bankConnectionsNotCancelled: 0 } };
 const calls = () => (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls as [string, RequestInit | undefined][];
 
 beforeEach(() => {
   vi.clearAllMocks();
   deleteResponse = { ok: true, body: { success: true, bankConnectionsCancelled: 0, bankConnectionsNotCancelled: 0 } };
+  exportResponse = { ok: true };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/user/export")
+      return {
+        ok: exportResponse.ok,
+        json: async () => exportResponse.body ?? {},
+        blob: async () => new Blob(["{}"], { type: "application/json" }),
+        headers: { get: (k: string) => (k === "Content-Disposition" ? 'attachment; filename="financetrack-data-2026-11-25.json"' : null) },
+      };
     if (url === "/api/user" && init?.method === "DELETE") return { ok: deleteResponse.ok, json: async () => deleteResponse.body };
     throw new Error(`unexpected ${url}`);
   }));
@@ -74,5 +85,33 @@ describe("Settings: delete my account", () => {
     fireEvent.click(screen.getByRole("button", { name: /Delete my account/ }));
     expect(((await screen.findByLabelText("Password")) as HTMLInputElement).value).toBe("");
     expect(calls()).toHaveLength(0);
+  });
+});
+
+describe("Settings: download my data", () => {
+  it("downloads the file under the name the server gives it", async () => {
+    const created = vi.fn(() => "blob:fake");
+    const revoked = vi.fn();
+    Object.assign(URL, { createObjectURL: created, revokeObjectURL: revoked });
+    const clicked: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this.download);
+    });
+    render(<SettingsContent />);
+    fireEvent.click(screen.getByRole("button", { name: /Download my data/ }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Your data was downloaded"));
+    expect(calls().map((c) => c[0])).toEqual(["/api/user/export"]);
+    expect(clicked).toEqual(["financetrack-data-2026-11-25.json"]);
+    expect(revoked).toHaveBeenCalledWith("blob:fake");
+  });
+
+  it("shows the reason when the download fails, and downloads nothing", async () => {
+    exportResponse = { ok: false, body: { error: "Too many requests. Please try again later." } };
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<SettingsContent />);
+    fireEvent.click(screen.getByRole("button", { name: /Download my data/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Too many requests. Please try again later."));
+    expect(clicked).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });
