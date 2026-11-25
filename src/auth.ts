@@ -1,8 +1,13 @@
 // Full auth config — Node.js runtime only (API routes + server components)
-import NextAuth from "next-auth";
+import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { authConfig } from "./auth.config";
-import { authenticate } from "@/lib/credentials-auth";
+import { authenticate, EmailNotVerifiedError } from "@/lib/credentials-auth";
+
+/** Lets the sign-in form tell "confirm your email" apart from "wrong password". */
+class EmailNotVerified extends CredentialsSignin {
+  code = "email_not_verified";
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
@@ -17,6 +22,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         try {
           return await authenticate(credentials);
         } catch (err) {
+          if (err instanceof EmailNotVerifiedError) throw new EmailNotVerified();
           console.error("[auth] authorize error:", err);
           return null;
         }

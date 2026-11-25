@@ -3,12 +3,21 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { users } from "@/lib/schema";
+import { isEmailVerificationRequired } from "@/lib/email-verification";
 
 export const credentialsSchema = z.object({
   // Capital letters and stray spaces in an email address never make it a different person.
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1),
 });
+
+/** The password was right, but the email address has not been confirmed yet. */
+export class EmailNotVerifiedError extends Error {
+  constructor() {
+    super("Email address not confirmed");
+    this.name = "EmailNotVerifiedError";
+  }
+}
 
 export interface AuthenticatedUser {
   id: string;
@@ -34,6 +43,8 @@ export async function authenticate(credentials: unknown): Promise<AuthenticatedU
 
   for (const user of candidates) {
     if (await bcrypt.compare(parsed.data.password, user.password)) {
+      // Only said after the password is right, so it cannot be used to find out who has an account.
+      if (isEmailVerificationRequired() && !user.emailVerifiedAt) throw new EmailNotVerifiedError();
       return { id: String(user.id), email: user.email, name: user.name };
     }
   }

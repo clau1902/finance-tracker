@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { users, passwordResetTokens } from "@/lib/schema";
-import { eq, and, gt } from "drizzle-orm";
+import { eq, and, gt, sql } from "drizzle-orm";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 
@@ -53,7 +53,8 @@ export async function POST(req: NextRequest) {
 
   await db
     .update(users)
-    .set({ password: hashed })
+    // Receiving the reset email proves the address is theirs, so it also counts as confirmed.
+    .set({ password: hashed, emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())` })
     .where(eq(users.id, resetToken.userId));
 
   await db

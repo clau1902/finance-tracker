@@ -37,6 +37,9 @@ export const users = pgTable("users", {
   // When the user agreed to use the AI assistant, which sends their questions and related
   // figures to an outside service. Null means they have not (the assistant is off for them).
   aiConsentAt: timestamp("ai_consent_at"),
+  // When the user proved the address is theirs (by clicking the link we emailed). Existing
+  // users were marked as confirmed when this was introduced.
+  emailVerifiedAt: timestamp("email_verified_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -149,6 +152,18 @@ export const merchantRules = pgTable("merchant_rules", {
 }, (t) => [
   uniqueIndex("merchant_rules_user_key_idx").on(t.userId, t.merchantKey),
 ]);
+
+// Links we email so people can confirm an address. Only a hash of the token is stored, so a
+// copy of the database cannot be used to confirm (or take over) an address.
+export const emailVerificationTokens = pgTable("email_verification_tokens", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id")
+    .references(() => users.id, { onDelete: "cascade" })
+    .notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
 
 export const passwordResetTokens = pgTable("password_reset_tokens", {
   id: serial("id").primaryKey(),

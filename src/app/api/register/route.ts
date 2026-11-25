@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import { isUniqueViolation } from "@/lib/db-errors";
 import { registerSchema } from "@/lib/validate";
 import { applyRateLimit, validateOrigin } from "@/lib/api";
+import { isEmailVerificationRequired, sendVerification } from "@/lib/email-verification";
 
 const DEFAULT_CATEGORIES = [
   { name: "Salary", type: "income" as const, color: "#6aada6", icon: "briefcase" },
@@ -71,7 +72,18 @@ export async function POST(req: NextRequest) {
       color: "#0d9488",
     });
 
-    return NextResponse.json({ success: true }, { status: 201 });
+    // When confirmation is required the person cannot sign in until they click the link we email.
+    // If the email fails to send, the account still exists and they can ask for a new link.
+    const verificationRequired = isEmailVerificationRequired();
+    if (verificationRequired) {
+      try {
+        await sendVerification(user.id, email);
+      } catch (err) {
+        console.error("Failed to send confirmation email:", err);
+      }
+    }
+
+    return NextResponse.json({ success: true, verificationRequired }, { status: 201 });
   } catch (error) {
     console.error("Register error:", error);
     return NextResponse.json({ error: "Registration failed" }, { status: 500 });

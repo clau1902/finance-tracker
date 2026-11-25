@@ -8,12 +8,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CURRENCIES } from "@/lib/currencies";
+import { ResendVerification } from "@/components/resend-verification";
+import Link from "next/link";
 
 export function RegisterForm() {
   const router = useRouter();
   const [form, setForm] = useState({ name: "", email: "", password: "", currency: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [confirmEmailSentTo, setConfirmEmailSentTo] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,6 +48,14 @@ export function RegisterForm() {
       return;
     }
 
+    // Where confirmation is required there is nothing to sign in to yet: ask them to check their email.
+    const created = await res.json().catch(() => ({}));
+    if (created.verificationRequired) {
+      setConfirmEmailSentTo(form.email.trim().toLowerCase());
+      setLoading(false);
+      return;
+    }
+
     // Auto sign-in after registration
     await signIn("credentials", {
       email: form.email,
@@ -55,6 +66,21 @@ export function RegisterForm() {
     router.push("/dashboard");
     router.refresh();
   };
+
+  if (confirmEmailSentTo) {
+    return (
+      <div className="space-y-4" data-testid="check-your-email">
+        <p className="text-sm">
+          We sent a confirmation link to <strong>{confirmEmailSentTo}</strong>. Click it to activate your account,
+          then sign in.
+        </p>
+        <ResendVerification email={confirmEmailSentTo} />
+        <Link href="/auth/signin" className="text-sm text-primary font-medium hover:underline block">
+          Go to sign in
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">

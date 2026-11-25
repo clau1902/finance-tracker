@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import Link from "next/link";
+import { ResendVerification } from "@/components/resend-verification";
 
 export function SignInForm() {
   const router = useRouter();
@@ -14,11 +15,13 @@ export function SignInForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [needsConfirmation, setNeedsConfirmation] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError("");
+    setNeedsConfirmation(false);
 
     const result = await signIn("credentials", {
       email,
@@ -28,7 +31,9 @@ export function SignInForm() {
 
     setLoading(false);
 
-    if (result?.error) {
+    if (result?.code === "email_not_verified") {
+      setNeedsConfirmation(true);
+    } else if (result?.error) {
       setError("Invalid email or password.");
     } else {
       router.push("/dashboard");
@@ -71,6 +76,14 @@ export function SignInForm() {
         />
       </div>
       {error && <p className="text-sm text-rose-500">{error}</p>}
+      {needsConfirmation && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 space-y-2" data-testid="needs-confirmation">
+          <p className="text-sm">
+            Please confirm your email address first. We sent you a link when you signed up.
+          </p>
+          <ResendVerification email={email} />
+        </div>
+      )}
       <Button type="submit" className="w-full" disabled={loading}>
         {loading ? "Signing in..." : "Sign in"}
       </Button>
