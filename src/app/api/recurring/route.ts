@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { applyRateLimit, requireAuth } from "@/lib/api";
 import { getRecurringPayments } from "@/lib/recurring-data";
 import { monthlyAmount } from "@/lib/recurring";
+import { safeError } from "@/lib/safe-error";
 
 /** Recurring payments (bills, subscriptions, salary) found in the user's transaction history. */
 export async function GET() {
@@ -24,7 +25,7 @@ export async function GET() {
 
     return NextResponse.json({ items, monthlyExpenses, monthlyIncome });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to load recurring payments" }, { status: 500 });
   }
 }

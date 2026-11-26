@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { accounts } from "@/lib/schema";
 import { decryptSecret } from "@/lib/secret-box";
 import { deleteCredential, refreshAccessToken } from "@/lib/truelayer";
+import { safeError } from "@/lib/safe-error";
 
 /** Longest we wait for the bank side before carrying on with the deletion. */
 const OVERALL_TIMEOUT_MS = 15_000;
@@ -60,7 +61,7 @@ export async function revokeUserBankAccess(userId: number): Promise<RevokeResult
           result.revoked++;
         } catch (err) {
           result.failed++;
-          console.error("[bank] Could not cancel a bank connection at TrueLayer:", err instanceof Error ? err.message : "unknown error");
+          console.error("[bank] Could not cancel a bank connection at TrueLayer:", safeError(err));
         }
       })
     );
@@ -75,7 +76,7 @@ export async function revokeUserBankAccess(userId: number): Promise<RevokeResult
       }),
     ]);
   } catch (err) {
-    console.error("[bank] Bank access cleanup failed:", err instanceof Error ? err.message : "unknown error");
+    console.error("[bank] Bank access cleanup failed:", safeError(err));
   } finally {
     clearTimeout(timer);
   }

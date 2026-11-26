@@ -9,6 +9,7 @@ import { transactionSchema } from "@/lib/validate";
 import { balanceEffect } from "@/lib/balance";
 import { parseDate, parseRangeEnd } from "@/lib/dates";
 import { escapeLike, parseOptionalId, parsePagination } from "@/lib/params";
+import { safeError } from "@/lib/safe-error";
 
 export async function GET(req: NextRequest) {
   const { userId, error } = await requireAuth();
@@ -68,7 +69,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(rows);
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to fetch transactions" }, { status: 500 });
   }
 }
@@ -154,7 +155,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(transaction, { status: 201 });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to create transaction" }, { status: 500 });
   }
 }

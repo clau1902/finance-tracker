@@ -5,6 +5,7 @@ import { budgets } from "@/lib/schema";
 import { applyRateLimit, requireAuth, validateOrigin } from "@/lib/api";
 import { copyBudgetsSchema } from "@/lib/validate";
 import { previousPeriod } from "@/lib/budget-months";
+import { safeError } from "@/lib/safe-error";
 
 /**
  * Copies the previous month's budgets into the given month. Categories that
@@ -63,7 +64,7 @@ export async function POST(req: NextRequest) {
       source,
     });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to copy budgets" }, { status: 500 });
   }
 }

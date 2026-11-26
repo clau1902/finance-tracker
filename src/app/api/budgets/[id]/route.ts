@@ -5,6 +5,7 @@ import { budgets } from "@/lib/schema";
 import { eq, and } from "drizzle-orm";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { budgetPatchSchema } from "@/lib/validate";
+import { safeError } from "@/lib/safe-error";
 
 export async function DELETE(
   req: NextRequest,
@@ -38,7 +39,7 @@ export async function DELETE(
 
     return NextResponse.json({ success: true });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to delete budget" }, { status: 500 });
   }
 }
@@ -85,7 +86,7 @@ export async function PATCH(
     }
     return NextResponse.json(updated);
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to update budget" }, { status: 500 });
   }
 }

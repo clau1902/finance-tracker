@@ -3,6 +3,7 @@ import { applyRateLimit, requireAuth } from "@/lib/api";
 import { getBudgetsWithSpent } from "@/lib/budget-spend";
 import { getUserCurrency } from "@/lib/user-currency";
 import { computePace, LEVEL_RANK, type BudgetLevel } from "@/lib/budget-pace";
+import { safeError } from "@/lib/safe-error";
 
 export interface BudgetAlert {
   budgetId: number;
@@ -49,7 +50,7 @@ export async function GET() {
 
     return NextResponse.json({ month, year, currency, alerts });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to load budget alerts" }, { status: 500 });
   }
 }

@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { applyRateLimit, requireAuth, validateOrigin } from "@/lib/api";
 import { goalSchema } from "@/lib/validate";
 import { getGoals, localToday } from "@/lib/goals-data";
+import { safeError } from "@/lib/safe-error";
 
 /** The user's savings goals with their progress. */
 export async function GET() {
@@ -17,7 +18,7 @@ export async function GET() {
   try {
     return NextResponse.json({ goals: await getGoals(userId!) });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to load goals" }, { status: 500 });
   }
 }
@@ -75,7 +76,7 @@ export async function POST(req: NextRequest) {
     const [goal] = await getGoals(userId!, created.id);
     return NextResponse.json(goal, { status: 201 });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to create goal" }, { status: 500 });
   }
 }

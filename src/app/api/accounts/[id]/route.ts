@@ -6,6 +6,7 @@ import { accounts, transactions } from "@/lib/schema";
 import { eq, and } from "drizzle-orm";
 import { requireAuth, validateOrigin } from "@/lib/api";
 import { accountPatchSchema } from "@/lib/validate";
+import { safeError } from "@/lib/safe-error";
 
 async function getOwnedAccount(accountId: number, userId: number) {
   const [account] = await db
@@ -57,7 +58,7 @@ export async function PATCH(
 
     return NextResponse.json(updated);
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to update account" }, { status: 500 });
   }
 }
@@ -98,7 +99,7 @@ export async function DELETE(
     await db.delete(accounts).where(eq(accounts.id, accountId));
     return NextResponse.json({ success: true });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to delete account" }, { status: 500 });
   }
 }

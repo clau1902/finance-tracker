@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { applyRateLimit, validateOrigin } from "@/lib/api";
 import { confirmEmail } from "@/lib/email-verification";
+import { safeError } from "@/lib/safe-error";
 
 const schema = z.object({ token: z.string().min(1).max(200) });
 
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ success: true });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 });
   }
 }

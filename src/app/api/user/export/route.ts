@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { applyRateLimit, requireAuth } from "@/lib/api";
 import { getUserExport } from "@/lib/user-export";
+import { safeError } from "@/lib/safe-error";
 
 /** Everything the app holds about the signed-in user, as one JSON file. */
 export async function GET() {
@@ -23,7 +24,7 @@ export async function GET() {
       },
     });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to export your data" }, { status: 500 });
   }
 }

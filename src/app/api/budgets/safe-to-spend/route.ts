@@ -6,6 +6,7 @@ import { getRecurringPayments } from "@/lib/recurring-data";
 import { upcomingDates } from "@/lib/recurring";
 import { getUserCurrency } from "@/lib/user-currency";
 import { convertToBase, getExchangeRates } from "@/lib/fx";
+import { safeError } from "@/lib/safe-error";
 
 /** How much of this month's budgets is still free to spend, per day and for the next week. */
 export async function GET() {
@@ -51,7 +52,7 @@ export async function GET() {
     });
     return NextResponse.json({ month, year, currency, ...result });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to load safe to spend" }, { status: 500 });
   }
 }

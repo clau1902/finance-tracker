@@ -7,6 +7,7 @@ import { monthStartUTC, monthEndUTC } from "@/lib/dates";
 import { requireAuth, applyRateLimit } from "@/lib/api";
 import { getExchangeRates, sumConverted } from "@/lib/fx";
 import { getUserCurrency } from "@/lib/user-currency";
+import { safeError } from "@/lib/safe-error";
 
 export async function GET(req: NextRequest) {
   const { userId, error } = await requireAuth();
@@ -228,7 +229,7 @@ export async function GET(req: NextRequest) {
       hasBudgets: budgetCount > 0,
     });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to fetch dashboard data" }, { status: 500 });
   }
 }

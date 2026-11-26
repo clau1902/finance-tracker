@@ -13,6 +13,7 @@ import { accounts } from "@/lib/schema";
 import { and, eq } from "drizzle-orm";
 import { importBankTransactions } from "@/lib/bank-import";
 import { assertSecretKeyConfigured, encryptSecret } from "@/lib/secret-box";
+import { safeError } from "@/lib/safe-error";
 
 export async function GET(req: NextRequest) {
   const origin = process.env.AUTH_URL?.replace(/\/$/, "") ?? new URL(req.url).origin;
@@ -115,7 +116,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.redirect(successUrl);
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.redirect(errorUrl);
   }
 }

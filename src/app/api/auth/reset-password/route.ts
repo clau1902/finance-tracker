@@ -6,6 +6,7 @@ import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { applyRateLimit, validateOrigin } from "@/lib/api";
 import { hashToken } from "@/lib/token-hash";
+import { safeError } from "@/lib/safe-error";
 
 const schema = z.object({
   token: z.string().min(1).max(200),
@@ -66,7 +67,7 @@ export async function POST(req: NextRequest) {
     if (!changed) return NextResponse.json(INVALID, { status: 400 });
     return NextResponse.json({ message: "Password updated successfully." });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 });
   }
 }

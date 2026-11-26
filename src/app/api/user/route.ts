@@ -6,6 +6,7 @@ import { users } from "@/lib/schema";
 import { applyRateLimit, requireAuth, validateOrigin } from "@/lib/api";
 import { deleteAccountSchema } from "@/lib/validate";
 import { revokeUserBankAccess } from "@/lib/bank-revoke";
+import { safeError } from "@/lib/safe-error";
 
 /**
  * Deletes the signed-in user and everything that belongs to them (accounts,
@@ -43,7 +44,7 @@ export async function DELETE(req: NextRequest) {
 
     return NextResponse.json({ success: true, bankConnectionsCancelled: bank.revoked, bankConnectionsNotCancelled: bank.failed });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to delete account" }, { status: 500 });
   }
 }

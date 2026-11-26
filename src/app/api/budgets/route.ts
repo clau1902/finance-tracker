@@ -5,6 +5,7 @@ import { eq, and } from "drizzle-orm";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { budgetSchema } from "@/lib/validate";
 import { getBudgetsWithSpent } from "@/lib/budget-spend";
+import { safeError } from "@/lib/safe-error";
 
 export async function GET(req: NextRequest) {
   const { userId, error } = await requireAuth();
@@ -29,7 +30,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(result);
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to fetch budgets" }, { status: 500 });
   }
 }
@@ -83,7 +84,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(budget, { status: 201 });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to create budget" }, { status: 500 });
   }
 }

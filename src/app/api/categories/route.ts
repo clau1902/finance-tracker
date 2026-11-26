@@ -4,6 +4,7 @@ import { categories } from "@/lib/schema";
 import { eq, and } from "drizzle-orm";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { categorySchema } from "@/lib/validate";
+import { safeError } from "@/lib/safe-error";
 
 export async function GET() {
   const { userId, error } = await requireAuth();
@@ -19,7 +20,7 @@ export async function GET() {
       .where(eq(categories.userId, userId!));
     return NextResponse.json(rows);
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to fetch categories" }, { status: 500 });
   }
 }
@@ -64,7 +65,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(row, { status: 201 });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to create category" }, { status: 500 });
   }
 }

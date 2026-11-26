@@ -9,6 +9,7 @@ import { balanceEffect, type TransactionType } from "@/lib/balance";
 import { parseDate } from "@/lib/dates";
 import { rememberMerchantCategory } from "@/lib/bank-import";
 import { categoryFitsType, categoryMismatchMessage } from "@/lib/transaction-rules";
+import { safeError } from "@/lib/safe-error";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -82,7 +83,7 @@ export async function DELETE(
     if (!found) return NextResponse.json({ error: "Not found" }, { status: 404 });
     return NextResponse.json({ success: true });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to delete" }, { status: 500 });
   }
 }
@@ -216,7 +217,7 @@ export async function PATCH(
     }
     return NextResponse.json({ ...outcome.updated, similarUpdated: outcome.similarUpdated });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to update" }, { status: 500 });
   }
 }

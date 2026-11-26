@@ -15,6 +15,7 @@ import { CHAT_SYSTEM_PROMPT } from "@/lib/chat-prompt";
 import { ASSISTANT_UNAVAILABLE, ASSISTANT_OFF } from "@/lib/chat-error";
 import { hasAiConsent, isAiConfigured } from "@/lib/ai-consent";
 import { parseDate, parseRangeEnd, monthStartUTC, monthEndUTC } from "@/lib/dates";
+import { safeError } from "@/lib/safe-error";
 
 export const maxDuration = 30;
 
@@ -282,12 +283,12 @@ export async function POST(req: NextRequest) {
   return result.toUIMessageStreamResponse({
     // Errors from the AI provider (bad key, outage, quota) go to the log, not to the user.
     onError: (err) => {
-      console.error("[chat] Provider error:", err);
+      console.error("[chat] Provider error:", safeError(err));
       return ASSISTANT_UNAVAILABLE;
     },
   });
   } catch (err) {
-    console.error("[chat] Error:", err);
+    console.error("[chat] Error:", safeError(err));
     return new Response(JSON.stringify({ error: "Chat request failed" }), {
       status: 500,
       headers: { "Content-Type": "application/json" },

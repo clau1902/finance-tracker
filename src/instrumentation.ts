@@ -1,3 +1,4 @@
+import { safeError } from "@/lib/safe-error";
 export const runtime = "nodejs";
 
 export async function register() {
@@ -18,7 +19,7 @@ export async function register() {
       const { purgeExpiredTokens } = await import("@/lib/token-cleanup");
       await purgeExpiredTokens();
     } catch (err) {
-      console.error("[auth] Expired link cleanup failed:", err);
+      console.error("[auth] Expired link cleanup failed:", safeError(err));
     }
 
     // Drop bank credentials that outlived our own limits (non-fatal).
@@ -27,7 +28,7 @@ export async function register() {
       const purged = await purgeExpiredBankCredentials();
       if (purged > 0) console.log(`[bank] Removed expired credentials for ${purged} account(s)`);
     } catch (err) {
-      console.error("[bank] Credential cleanup failed:", err);
+      console.error("[bank] Credential cleanup failed:", safeError(err));
     }
 
     // Encrypt any bank tokens stored before encryption existed (non-fatal).
@@ -40,10 +41,10 @@ export async function register() {
         if (n > 0) console.log(`[bank] Encrypted stored credentials for ${n} account(s)`);
       }
     } catch (err) {
-      console.error("[bank] Credential encryption failed:", err);
+      console.error("[bank] Credential encryption failed:", safeError(err));
     }
   } catch (err) {
-    console.error("[db] Migration failed:", err);
+    console.error("[db] Migration failed:", safeError(err));
     throw err;
   }
 }

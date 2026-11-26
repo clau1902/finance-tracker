@@ -5,6 +5,7 @@ import { users } from "@/lib/schema";
 import { applyRateLimit, requireAuth, validateOrigin } from "@/lib/api";
 import { userCurrencySchema } from "@/lib/validate";
 import { getUserCurrency } from "@/lib/user-currency";
+import { safeError } from "@/lib/safe-error";
 
 /** The user's main currency. */
 export async function GET() {
@@ -14,7 +15,7 @@ export async function GET() {
   try {
     return NextResponse.json({ currency: await getUserCurrency(userId!) });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to load currency" }, { status: 500 });
   }
 }
@@ -42,7 +43,7 @@ export async function PATCH(req: NextRequest) {
     await db.update(users).set({ currency: result.data.currency }).where(eq(users.id, userId!));
     return NextResponse.json({ currency: result.data.currency });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to update currency" }, { status: 500 });
   }
 }

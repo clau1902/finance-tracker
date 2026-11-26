@@ -5,6 +5,7 @@ import { accounts } from "@/lib/schema";
 import { applyRateLimit, requireAuth, validateOrigin } from "@/lib/api";
 import { syncBankAccount } from "@/lib/bank-sync";
 import { isBackedOff, recordSyncFailure, recordSyncSuccess } from "@/lib/sync-backoff";
+import { safeError } from "@/lib/safe-error";
 
 /** Accounts synced more recently than this are left alone. */
 export const STALE_AFTER_MS = 30 * 60 * 1000;
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ synced: stale.length - failed, imported, failed, backedOff, needsReconnect });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Sync failed" }, { status: 500 });
   }
 }

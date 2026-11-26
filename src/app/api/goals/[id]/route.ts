@@ -6,6 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { applyRateLimit, requireAuth, validateOrigin } from "@/lib/api";
 import { goalPatchSchema } from "@/lib/validate";
 import { getGoals, localToday } from "@/lib/goals-data";
+import { safeError } from "@/lib/safe-error";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -58,7 +59,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     const [goal] = await getGoals(userId!, id);
     return NextResponse.json(goal);
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to update goal" }, { status: 500 });
   }
 }
@@ -89,7 +90,7 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
     }
     return NextResponse.json({ success: true });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to delete goal" }, { status: 500 });
   }
 }

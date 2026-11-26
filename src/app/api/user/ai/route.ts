@@ -5,6 +5,7 @@ import { users } from "@/lib/schema";
 import { applyRateLimit, requireAuth, validateOrigin } from "@/lib/api";
 import { aiConsentSchema } from "@/lib/validate";
 import { hasAiConsent, isAiConfigured } from "@/lib/ai-consent";
+import { safeError } from "@/lib/safe-error";
 
 /** Whether the assistant exists on this installation, and whether this user has agreed to use it. */
 export async function GET() {
@@ -14,7 +15,7 @@ export async function GET() {
   try {
     return NextResponse.json({ available: isAiConfigured(), enabled: await hasAiConsent(userId!) });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to load the assistant setting" }, { status: 500 });
   }
 }
@@ -46,7 +47,7 @@ export async function PATCH(req: NextRequest) {
       .where(eq(users.id, userId!));
     return NextResponse.json({ available: isAiConfigured(), enabled: parsed.data.enabled });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to update the assistant setting" }, { status: 500 });
   }
 }

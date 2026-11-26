@@ -19,6 +19,7 @@ import {
   type TrueLayerTransaction,
 } from "@/lib/truelayer";
 import { importBankTransactions } from "@/lib/bank-import";
+import { safeError } from "@/lib/safe-error";
 
 /** Refresh the access token this long before it actually expires. */
 const REFRESH_MARGIN_MS = 60_000;
@@ -94,7 +95,7 @@ async function runSync(account: SyncableAccount): Promise<SyncOutcome> {
   } catch (err) {
     if (err instanceof SecretDecryptionError || err instanceof SecretConfigError) {
       // Not an expired bank connection, so don't wipe anything: the fix is the key (or reconnecting).
-      console.error("[bank-sync]", err.message);
+      console.error("[bank-sync]", safeError(err));
       return {
         status: "error",
         message: "Stored bank credentials can't be read. Check BANK_TOKEN_KEY, or reconnect your bank.",
@@ -201,7 +202,7 @@ async function runSync(account: SyncableAccount): Promise<SyncOutcome> {
       await db.update(accounts).set({ needsReconnect: true }).where(eq(accounts.id, account.id));
       return { status: "needs_reconnect" };
     }
-    console.error("[bank-sync]", err);
+    console.error("[bank-sync]", safeError(err));
     return { status: "error", message: "The bank could not be reached. Try again later." };
   }
 }

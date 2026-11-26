@@ -9,6 +9,7 @@ import { hashToken } from "@/lib/token-hash";
 import { purgeExpiredTokens } from "@/lib/token-cleanup";
 import { z } from "zod";
 import crypto from "crypto";
+import { safeError } from "@/lib/safe-error";
 
 const schema = z.object({ email: z.string().trim().toLowerCase().email() });
 
@@ -43,37 +44,43 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(GENERIC);
   }
 
-  await purgeExpiredTokens();
+  try {
+    await purgeExpiredTokens();
 
-  const [user] = await db
-    .select({ id: users.id, email: users.email })
-    .from(users)
-    .where(sql`lower(${users.email}) = ${email}`)
-    .orderBy(asc(users.id))
-    .limit(1);
+    const [user] = await db
+      .select({ id: users.id, email: users.email })
+      .from(users)
+      .where(sql`lower(${users.email}) = ${email}`)
+      .orderBy(asc(users.id))
+      .limit(1);
 
-  if (user) {
-    const token = crypto.randomBytes(32).toString("hex");
-    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+    if (user) {
+      const token = crypto.randomBytes(32).toString("hex");
+      const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
 
-    // A new link replaces any earlier one.
-    await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, user.id));
+      // A new link replaces any earlier one.
+      await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, user.id));
 
-    await db.insert(passwordResetTokens).values({
-      userId: user.id,
-      tokenHash: hashToken(token),
-      expiresAt,
-    });
+      await db.insert(passwordResetTokens).values({
+        userId: user.id,
+        tokenHash: hashToken(token),
+        expiresAt,
+      });
 
-    const baseUrl = process.env.AUTH_URL ?? "http://localhost:3000";
-    const resetUrl = `${baseUrl}/auth/reset-password?token=${token}`;
+      const baseUrl = process.env.AUTH_URL ?? "http://localhost:3000";
+      const resetUrl = `${baseUrl}/auth/reset-password?token=${token}`;
 
-    try {
-      await sendPasswordResetEmail(user.email, resetUrl);
-    } catch (err) {
-      console.error("Failed to send password reset email:", err);
-      // Don't expose email errors to the client
+      try {
+        await sendPasswordResetEmail(user.email, resetUrl);
+      } catch (err) {
+        console.error("Failed to send password reset email:", safeError(err));
+        // Don't expose email errors to the client
+      }
     }
+  } catch (err) {
+    // Caught here so the framework does not log the error with the values of the failed query.
+    console.error(safeError(err));
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 });
   }
 
   return NextResponse.json(GENERIC);

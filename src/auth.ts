@@ -3,6 +3,7 @@ import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { authConfig } from "./auth.config";
 import { authenticate, EmailNotVerifiedError } from "@/lib/credentials-auth";
+import { safeError } from "@/lib/safe-error";
 
 /** Lets the sign-in form tell "confirm your email" apart from "wrong password". */
 class EmailNotVerified extends CredentialsSignin {
@@ -23,7 +24,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           return await authenticate(credentials);
         } catch (err) {
           if (err instanceof EmailNotVerifiedError) throw new EmailNotVerified();
-          console.error("[auth] authorize error:", err);
+          console.error("[auth] authorize error:", safeError(err));
           return null;
         }
       },

@@ -6,6 +6,7 @@ import { users } from "@/lib/schema";
 import { applyRateLimit, validateOrigin } from "@/lib/api";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { isEmailVerificationRequired, sendVerification } from "@/lib/email-verification";
+import { safeError } from "@/lib/safe-error";
 
 const schema = z.object({ email: z.string().trim().toLowerCase().email() });
 
@@ -47,11 +48,11 @@ export async function POST(req: NextRequest) {
       try {
         await sendVerification(user.id, user.email);
       } catch (err) {
-        console.error("Failed to send confirmation email:", err);
+        console.error("Failed to send confirmation email:", safeError(err));
       }
     }
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
   }
   return NextResponse.json(GENERIC);
 }

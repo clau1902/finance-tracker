@@ -5,6 +5,7 @@ import { accounts } from "@/lib/schema";
 import { eq, and } from "drizzle-orm";
 import { requireAuth, validateOrigin } from "@/lib/api";
 import { syncBankAccount } from "@/lib/bank-sync";
+import { safeError } from "@/lib/safe-error";
 
 export async function POST(req: NextRequest) {
   if (!validateOrigin(req)) {
@@ -60,7 +61,7 @@ export async function POST(req: NextRequest) {
       balance: outcome.balance,
     });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Sync failed" }, { status: 500 });
   }
 }

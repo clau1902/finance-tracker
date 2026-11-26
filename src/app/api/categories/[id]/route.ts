@@ -5,6 +5,7 @@ import { budgets, categories, transactions } from "@/lib/schema";
 import { eq, and } from "drizzle-orm";
 import { requireAuth, validateOrigin } from "@/lib/api";
 import { categoryPatchSchema } from "@/lib/validate";
+import { safeError } from "@/lib/safe-error";
 
 export async function PATCH(
   req: NextRequest,
@@ -50,7 +51,7 @@ export async function PATCH(
 
     return NextResponse.json(updated);
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to update category" }, { status: 500 });
   }
 }
@@ -100,7 +101,7 @@ export async function DELETE(
 
     return NextResponse.json({ success: true, budgetsRemoved: removedBudgets });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to delete category" }, { status: 500 });
   }
 }

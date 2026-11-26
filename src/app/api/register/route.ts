@@ -7,6 +7,7 @@ import { isUniqueViolation } from "@/lib/db-errors";
 import { registerSchema } from "@/lib/validate";
 import { applyRateLimit, validateOrigin } from "@/lib/api";
 import { isEmailVerificationRequired, sendVerification } from "@/lib/email-verification";
+import { safeError } from "@/lib/safe-error";
 
 const DEFAULT_CATEGORIES = [
   { name: "Salary", type: "income" as const, color: "#6aada6", icon: "briefcase" },
@@ -79,13 +80,13 @@ export async function POST(req: NextRequest) {
       try {
         await sendVerification(user.id, email);
       } catch (err) {
-        console.error("Failed to send confirmation email:", err);
+        console.error("Failed to send confirmation email:", safeError(err));
       }
     }
 
     return NextResponse.json({ success: true, verificationRequired }, { status: 201 });
   } catch (error) {
-    console.error("Register error:", error);
+    console.error("Register error:", safeError(error));
     return NextResponse.json({ error: "Registration failed" }, { status: 500 });
   }
 }

@@ -7,6 +7,7 @@ import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { accountSchema } from "@/lib/validate";
 import { getUserCurrency } from "@/lib/user-currency";
 import { publicAccountColumns } from "@/lib/account-columns";
+import { safeError } from "@/lib/safe-error";
 
 export async function GET() {
   const { userId, error } = await requireAuth();
@@ -22,7 +23,7 @@ export async function GET() {
       .where(eq(accounts.userId, userId!));
     return NextResponse.json(rows);
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to fetch accounts" }, { status: 500 });
   }
 }
@@ -65,7 +66,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(account, { status: 201 });
   } catch (err) {
-    console.error(err);
+    console.error(safeError(err));
     return NextResponse.json({ error: "Failed to create account" }, { status: 500 });
   }
 }
