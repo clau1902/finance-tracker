@@ -64,6 +64,8 @@ FinanceTrack helps people make a budget, understand where their money goes, and 
 - PostgreSQL connection pool with SSL in production; SSL disabled automatically for internal Docker networking
 - Bank tokens are encrypted at rest (AES-256-GCM, key in `BANK_TOKEN_KEY`, kept out of the database) and deleted after 30 days or 14 days without a successful sync, so a leaked database copy is worth little. Your users' bank passwords never reach this app: they are entered at the bank
 - Money amounts are validated to at most two decimals, and a category must fit its transaction type
+- Password-reset and email-confirmation links are single-use and expire, only their hash is stored, and the password-reset routes are rate limited
+- The app removes private values (database values, AI conversation content, email addresses, tokens) from errors before logging them
 
 ---
 
@@ -82,10 +84,10 @@ If you run FinanceTrack for other people, **you** decide why and how their data 
 | Account | name, email address (stored in lowercase), password (bcrypt hash only), main currency, when the address was confirmed, and when (if ever) the user agreed to use the AI assistant |
 | Finances | accounts (name, type, balance, currency), transactions (description, amount, date, category, notes), categories, budgets, savings goals, merchant rules learned from the user's corrections |
 | Bank connection | access and refresh tokens (encrypted), the bank's account id, last sync time, and the imported transactions (the last 90 days at connection, then new ones) |
-| Password reset and email confirmation | one-time reset tokens (valid for one hour) and confirmation links (valid for 24 hours; only a hash of the link is stored) |
+| Password reset and email confirmation | one-time reset links (valid for one hour) and confirmation links (valid for 24 hours). Only a hash of each link is stored; used and expired ones are removed (expired ones at startup and on the next reset request) |
 | In the browser | a session cookie (needed to stay signed in) and the theme choice. No analytics, advertising or tracking cookies |
 
-Server logs mostly hold errors, but a failed database query can include the values it was run with, so treat the logs as sensitive and do not keep them forever. Your reverse proxy's access log will contain IP addresses; decide how long you keep it.
+Server logs mostly hold errors, and the app cleans them before writing: they keep what is needed to find a fault (error type and code, the query without its values, where in the code it happened) and leave out database values, what was sent to the AI assistant, email addresses and tokens. That covers only what this app logs itself. Your database's own log can still record the values of a failed query, and your reverse proxy's access log will contain IP addresses and page addresses (which include search terms and the one-time token in emailed links). Keep all logs private and decide how long you keep them.
 
 ### Which outside services receive data
 
@@ -93,7 +95,7 @@ Server logs mostly hold errors, but a failed database query can include the valu
 |---|---|---|
 | **TrueLayer** | only when a user connects a bank | The user signs in at their bank through TrueLayer's screens; this app never sees the bank password. TrueLayer shows its own [terms](https://truelayer.com/enduser_tos) and [privacy policy](https://truelayer.com/privacy). Check with TrueLayer what they require from you as their customer, and whether you need a data-processing agreement |
 | **Anthropic** | only when a user who has turned the assistant on asks it something, and `ANTHROPIC_API_KEY` is set | the user's message and the data looked up to answer it (see below) |
-| **Your SMTP provider** | password reset emails | the user's email address and the reset link |
+| **Your SMTP provider** | password reset and email confirmation emails | the user's email address and the one-time link |
 | **Frankfurter** (exchange rates) | only when a user has accounts in a currency other than their main one | a currency code. No personal data, but your server's IP address |
 
 Fonts are bundled when the app is built, and the page's content security policy only allows connections to the app itself, so users' browsers do not contact Google or any other third party.
@@ -126,8 +128,6 @@ These are things a service for other people usually needs, and the app does not 
 
 - **Privacy policy and terms pages** inside the app. Write them for your installation and link them from the sign-up page.
 - **A retention rule.** Data is kept until the user deletes their account (nothing removes inactive accounts), and backups need their own rule.
-- **Hashed password-reset tokens.** Reset tokens (valid one hour) are stored as they are, unlike confirmation links, so anyone who can read a copy of the database could use an unexpired one. Used and expired reset tokens are not purged either.
-- **Quiet logs.** A failed database query can write the values it was run with into the server log.
 - **A minimum-age check** at sign-up.
 
 ### Before you invite other people
@@ -345,11 +345,13 @@ src/
 │   ├── spending-insights*.ts, chat-prompt.ts    # Figures and rules for the AI assistant
 │   ├── fx.ts, currencies.ts, user-currency.ts   # Main currency and exchange rates
 │   ├── email.ts, email-verification.ts   # Password-reset and confirmation emails (SMTP)
+│   ├── token-hash.ts, token-cleanup.ts   # Emailed links: stored as hashes, expired ones removed
+│   ├── safe-error.ts     # Strips private values from errors before they are logged
 │   ├── user-export.ts, bank-revoke.ts, ai-consent.ts    # Data download, bank access cancellation, AI opt-in
 │   └── rate-limit.ts     # In-memory rate limiter
 ├── auth.ts               # Full NextAuth config (Node.js runtime)
 ├── auth.config.ts        # Edge-safe auth config (used in proxy)
-├── instrumentation.ts    # Runs migrations and bank-credential housekeeping at startup
+├── instrumentation.ts    # At startup: migrations, bank-credential housekeeping, removal of expired links
 └── proxy.ts              # Route protection (Next.js 16 middleware)
 drizzle/                  # Database migrations, applied automatically at startup
 ```
