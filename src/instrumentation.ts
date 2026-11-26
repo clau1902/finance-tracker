@@ -13,6 +13,14 @@ export async function register() {
     await migrate(db, { migrationsFolder });
     console.log("[db] Migrations applied successfully");
 
+    // Remove emailed links that have expired (non-fatal).
+    try {
+      const { purgeExpiredTokens } = await import("@/lib/token-cleanup");
+      await purgeExpiredTokens();
+    } catch (err) {
+      console.error("[auth] Expired link cleanup failed:", err);
+    }
+
     // Drop bank credentials that outlived our own limits (non-fatal).
     try {
       const { purgeExpiredBankCredentials } = await import("@/lib/bank-sync");

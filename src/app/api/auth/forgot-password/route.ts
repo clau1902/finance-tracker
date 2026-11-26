@@ -3,12 +3,26 @@ import { db } from "@/lib/db";
 import { users, passwordResetTokens } from "@/lib/schema";
 import { asc, eq, sql } from "drizzle-orm";
 import { sendPasswordResetEmail } from "@/lib/email";
+import { applyRateLimit, validateOrigin } from "@/lib/api";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { hashToken } from "@/lib/token-hash";
+import { purgeExpiredTokens } from "@/lib/token-cleanup";
 import { z } from "zod";
 import crypto from "crypto";
 
 const schema = z.object({ email: z.string().trim().toLowerCase().email() });
 
+const GENERIC = { message: "If an account exists with that email, a reset link has been sent." };
+
 export async function POST(req: NextRequest) {
+  if (!validateOrigin(req)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const ip = req.headers.get("x-forwarded-for") ?? "unknown";
+  const rl = applyRateLimit(`forgot-password:${ip}`, 5);
+  if (rl) return rl;
+
   let body: unknown;
   try {
     body = await req.json();
@@ -23,7 +37,14 @@ export async function POST(req: NextRequest) {
 
   const { email } = parsed.data;
 
-  // Always return success to avoid leaking which emails are registered
+  // Nobody gets more than 3 reset emails per 10 minutes. The answer stays the same either way,
+  // and is the same whether or not the address has an account.
+  if (!checkRateLimit(`forgot-password-email:${email}`, 3, 10 * 60_000).allowed) {
+    return NextResponse.json(GENERIC);
+  }
+
+  await purgeExpiredTokens();
+
   const [user] = await db
     .select({ id: users.id, email: users.email })
     .from(users)
@@ -35,15 +56,12 @@ export async function POST(req: NextRequest) {
     const token = crypto.randomBytes(32).toString("hex");
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
 
-    // Invalidate any previous unused tokens for this user
-    await db
-      .update(passwordResetTokens)
-      .set({ used: true })
-      .where(eq(passwordResetTokens.userId, user.id));
+    // A new link replaces any earlier one.
+    await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, user.id));
 
     await db.insert(passwordResetTokens).values({
       userId: user.id,
-      token,
+      tokenHash: hashToken(token),
       expiresAt,
     });
 
@@ -58,7 +76,5 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({
-    message: "If an account exists with that email, a reset link has been sent.",
-  });
+  return NextResponse.json(GENERIC);
 }

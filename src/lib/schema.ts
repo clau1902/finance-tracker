@@ -170,9 +170,9 @@ export const passwordResetTokens = pgTable("password_reset_tokens", {
   userId: integer("user_id")
     .references(() => users.id, { onDelete: "cascade" })
     .notNull(),
-  token: text("token").notNull().unique(),
+  // A hash of the token in the emailed link, never the token itself (column name kept from before).
+  tokenHash: text("token").notNull().unique(),
   expiresAt: timestamp("expires_at").notNull(),
-  used: boolean("used").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

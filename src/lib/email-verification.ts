@@ -1,8 +1,11 @@
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { emailVerificationTokens, users } from "@/lib/schema";
 import { sendVerificationEmail } from "@/lib/email";
+import { hashToken } from "@/lib/token-hash";
+
+export { hashToken };
 
 /** How long a confirmation link works. */
 export const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -14,11 +17,6 @@ export const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
  */
 export function isEmailVerificationRequired(): boolean {
   return process.env.REQUIRE_EMAIL_VERIFICATION === "true";
-}
-
-/** Tokens are stored hashed: a copy of the database must not hold usable links. */
-export function hashToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
 }
 
 /** Makes a new confirmation link token for a user and stores its hash. Older links stop working. */

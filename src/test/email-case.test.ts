@@ -18,6 +18,7 @@ vi.mock("bcryptjs", () => ({
   },
 }));
 vi.mock("@/lib/email", () => ({ sendPasswordResetEmail: vi.fn(async () => {}) }));
+vi.mock("@/lib/token-cleanup", () => ({ purgeExpiredTokens: async () => {} }));
 vi.mock("@/lib/db", () => {
   const chain = (rows: () => unknown) => {
     const c: Record<string, unknown> = {};
@@ -37,7 +38,7 @@ vi.mock("@/lib/db", () => {
     };
     return c;
   };
-  return { db: { select: () => chain(() => h.rows), insert: () => chain(() => [{ id: 9 }]), update: () => chain(() => []) } };
+  return { db: { select: () => chain(() => h.rows), insert: () => chain(() => [{ id: 9 }]), update: () => chain(() => []), delete: () => chain(() => []) } };
 });
 
 import { authenticate } from "@/lib/credentials-auth";

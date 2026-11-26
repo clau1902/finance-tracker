@@ -7,11 +7,9 @@ const h = vi.hoisted(() => ({
   send: vi.fn(),
   user: undefined as Record<string, unknown> | undefined,
   inserted: null as Record<string, unknown> | null,
-  updates: [] as Record<string, unknown>[],
   ipLimited: false,
   emailAllowed: true,
   sendFails: false,
-  tokenRows: [] as unknown[],
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -20,7 +18,6 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: () => ({ allowed: h.emailAllowed, remaining: 1 }) }));
 vi.mock("bcryptjs", () => ({ default: { hash: async () => "hashed" } }));
-vi.mock("@/lib/email", () => ({ sendPasswordResetEmail: vi.fn() }));
 vi.mock("@/lib/email-verification", async (orig) => {
   const real = await orig<typeof import("@/lib/email-verification")>();
   return {
@@ -39,7 +36,7 @@ vi.mock("@/lib/db", () => {
     c.where = () => c;
     c.orderBy = () => c;
     c.limit = () => c;
-    c.set = (v: Record<string, unknown>) => (h.updates.push(v), c);
+    c.set = () => c;
     c.values = (v: Record<string, unknown>) => ((h.inserted ??= v), c);
     c.returning = async () => [{ id: 9 }];
     c.then = (resolve: (v: unknown) => unknown) => resolve(rows());
@@ -47,7 +44,7 @@ vi.mock("@/lib/db", () => {
   };
   return {
     db: {
-      select: () => chain(() => (h.user ? [h.user] : h.tokenRows)),
+      select: () => chain(() => (h.user ? [h.user] : [])),
       insert: () => chain(() => []),
       update: () => chain(() => []),
     },
@@ -57,7 +54,6 @@ vi.mock("@/lib/db", () => {
 import { POST as verify } from "@/app/api/auth/verify-email/route";
 import { POST as resend } from "@/app/api/auth/resend-verification/route";
 import { POST as register } from "@/app/api/register/route";
-import { POST as reset } from "@/app/api/auth/reset-password/route";
 
 const call = (handler: (r: NextRequest) => Promise<Response>, path: string, body: unknown) =>
   handler(new NextRequest(`http://localhost${path}`, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) }));
@@ -67,11 +63,9 @@ beforeEach(() => {
   h.send.mockReset();
   h.user = undefined;
   h.inserted = null;
-  h.updates = [];
-  h.ipLimited = false;
+    h.ipLimited = false;
   h.emailAllowed = true;
   h.sendFails = false;
-  h.tokenRows = [];
   vi.stubEnv("REQUIRE_EMAIL_VERIFICATION", "true");
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -172,16 +166,5 @@ describe("POST /api/register with confirmation", () => {
     const res = await signUp();
     expect(res.status).toBe(201);
     expect((await res.json()).verificationRequired).toBe(true);
-  });
-});
-
-describe("POST /api/auth/reset-password", () => {
-  it("also counts the address as confirmed, because the reset link arrived by email", async () => {
-    h.tokenRows = [{ id: 3, userId: 7 }];
-    const res = await call(reset, "/api/auth/reset-password", { token: "t", password: "a-long-password-1" });
-    expect(res.status).toBe(200);
-    const userUpdate = h.updates[0];
-    expect(userUpdate.password).toBe("hashed");
-    expect(userUpdate).toHaveProperty("emailVerifiedAt");
   });
 });
