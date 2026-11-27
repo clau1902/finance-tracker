@@ -1,0 +1,207 @@
+/** Database lookups behind the AI assistant's tools. Every query is limited to one user. */
+import { and, count, desc, eq, gte, ilike, inArray, isNull, lte, or, type SQL } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { accounts, categories, transactions } from "@/lib/schema";
+import { parseDate, parseRangeEnd } from "@/lib/dates";
+import { escapeLike } from "@/lib/params";
+import { getExchangeRates } from "@/lib/fx";
+import { getUserCurrency } from "@/lib/user-currency";
+import { getRecurringPayments } from "@/lib/recurring-data";
+import { isoDay } from "@/lib/recurring";
+import {
+  byCategory,
+  compareSpending,
+  comparisonPeriods,
+  summarize,
+  toMain,
+  type SpendRow,
+  type YearMonth,
+} from "@/lib/spending-analysis";
+import { listUpcoming } from "@/lib/upcoming-bills";
+
+export interface TransactionFilters {
+  type?: "income" | "expense" | "all";
+  search?: string;
+  category?: string;
+  fromDate?: string;
+  toDate?: string;
+}
+
+const UNCATEGORIZED = "Uncategorized";
+
+/** The WHERE conditions for a set of filters, or an explanation of what is wrong with them. */
+async function buildConditions(userId: number, f: TransactionFilters): Promise<{ conditions: SQL[] } | { error: string; availableCategories?: string[] }> {
+  const conditions: SQL[] = [eq(transactions.userId, userId)];
+  if (f.type && f.type !== "all") conditions.push(eq(transactions.type, f.type));
+  if (f.fromDate) {
+    const from = parseDate(f.fromDate);
+    if (!from) return { error: `Invalid fromDate: ${f.fromDate}` };
+    conditions.push(gte(transactions.date, from));
+  }
+  if (f.toDate) {
+    // A date-only toDate includes that whole day.
+    const to = parseRangeEnd(f.toDate);
+    if (!to) return { error: `Invalid toDate: ${f.toDate}` };
+    conditions.push(lte(transactions.date, to));
+  }
+  if (f.search) conditions.push(ilike(transactions.description, `%${escapeLike(f.search)}%`));
+  if (f.category) {
+    // A category that does not exist must not quietly come out as "you spent nothing".
+    const own = await db
+      .select({ id: categories.id, name: categories.name })
+      .from(categories)
+      .where(eq(categories.userId, userId));
+    const wanted = f.category.trim().toLowerCase();
+    const ids = own.filter((c) => c.name.toLowerCase() === wanted).map((c) => c.id);
+    const wantsUncategorized = wanted === UNCATEGORIZED.toLowerCase();
+    if (ids.length === 0 && !wantsUncategorized) {
+      return { error: `There is no category called "${f.category}".`, availableCategories: own.map((c) => c.name) };
+    }
+    const matches: SQL[] = [];
+    if (ids.length > 0) matches.push(inArray(transactions.categoryId, ids));
+    if (wantsUncategorized) matches.push(isNull(transactions.categoryId));
+    conditions.push(or(...matches)!);
+  }
+  return { conditions };
+}
+
+const columns = {
+  description: transactions.description,
+  amount: transactions.amount,
+  type: transactions.type,
+  date: transactions.date,
+  category: categories.name,
+  account: accounts.name,
+  currency: accounts.currency,
+};
+
+function selectTransactions(conditions: SQL[]) {
+  return db
+    .select(columns)
+    .from(transactions)
+    .innerJoin(accounts, eq(transactions.accountId, accounts.id))
+    .leftJoin(categories, eq(transactions.categoryId, categories.id))
+    .where(and(...conditions));
+}
+
+/** Every matching transaction (no cap: totals must cover all of them). */
+async function fetchSpendRows(conditions: SQL[]): Promise<SpendRow[]> {
+  const rows = await selectTransactions(conditions);
+  return rows.map((r) => ({
+    date: new Date(r.date),
+    amount: parseFloat(String(r.amount)),
+    currency: r.currency,
+    category: r.category ?? UNCATEGORIZED,
+    description: r.description,
+  }));
+}
+
+async function inMainCurrency(userId: number, rows: SpendRow[]) {
+  const currency = await getUserCurrency(userId);
+  const rates = rows.some((r) => r.currency !== currency) ? await getExchangeRates(currency) : {};
+  return { currency, ...toMain(rows, currency, rates) };
+}
+
+/** The newest matching transactions, saying how many matched in all. */
+export async function findTransactions(userId: number, filters: TransactionFilters, limit: number) {
+  const built = await buildConditions(userId, filters);
+  if ("error" in built) return built;
+
+  const [rows, [matching]] = await Promise.all([
+    selectTransactions(built.conditions).orderBy(desc(transactions.date)).limit(limit),
+    db
+      .select({ total: count() })
+      .from(transactions)
+      .innerJoin(accounts, eq(transactions.accountId, accounts.id))
+      .where(and(...built.conditions)),
+  ]);
+  const totalMatching = Number(matching?.total ?? 0);
+
+  return {
+    totalMatching,
+    shown: rows.length,
+    ...(totalMatching > rows.length && {
+      note: "This list is cut off. Do not add it up: use getSpendingTotal for totals and counts.",
+    }),
+    transactions: rows.map((t) => ({
+      description: t.description,
+      amount: parseFloat(String(t.amount)),
+      type: t.type,
+      date: isoDay(new Date(t.date)),
+      category: t.category ?? UNCATEGORIZED,
+      account: t.account,
+      currency: t.currency,
+    })),
+  };
+}
+
+/** How much, how often and where, over all matching transactions, in the main currency. */
+export async function getSpendingTotal(userId: number, filters: TransactionFilters & { type: "income" | "expense" }) {
+  const built = await buildConditions(userId, filters);
+  if ("error" in built) return built;
+
+  const { currency, rows, notes } = await inMainCurrency(userId, await fetchSpendRows(built.conditions));
+  return { type: filters.type, filters, currency, ...summarize(rows), notes };
+}
+
+/** Expense spending per category between two days, in the main currency. */
+export async function getCategoryBreakdown(userId: number, fromDate: string, toDate: string) {
+  if (!parseDate(fromDate) || !parseRangeEnd(toDate)) return { error: "Invalid fromDate or toDate" };
+  const built = await buildConditions(userId, { type: "expense", fromDate, toDate });
+  if ("error" in built) return built;
+
+  const { currency, rows, notes } = await inMainCurrency(userId, await fetchSpendRows(built.conditions));
+  const categoryTotals = byCategory(rows);
+  const total = Math.round(categoryTotals.reduce((sum, c) => sum + c.total, 0) * 100) / 100;
+  return { currency, total, categories: categoryTotals, notes };
+}
+
+/** What changed in spending between two months. */
+export async function getMonthComparison(userId: number, a: YearMonth, b: YearMonth, now: Date = new Date()) {
+  const periods = comparisonPeriods(a, b, now);
+  if (!periods) return { error: "Choose two different months that have already started." };
+  const { earlier, later, sameDaysOnly } = periods;
+
+  const inPeriod = (p: typeof earlier) =>
+    and(gte(transactions.date, p.from), lte(transactions.date, p.to))!;
+  const fetched = await fetchSpendRows([
+    eq(transactions.userId, userId),
+    eq(transactions.type, "expense"),
+    or(inPeriod(earlier), inPeriod(later))!,
+  ]);
+  const { currency, rows, notes } = await inMainCurrency(userId, fetched);
+  const within = (p: typeof earlier) => rows.filter((r) => r.date >= p.from && r.date <= p.to);
+
+  if (sameDaysOnly) {
+    notes.unshift(`${later.month} is not over, so only days 1 to ${later.days} are compared with days 1 to ${earlier.days} of ${earlier.month}.`);
+  }
+  if (within(earlier).length === 0) notes.push(`There is no spending recorded for that part of ${earlier.month}.`);
+
+  return {
+    currency,
+    earlierMonth: earlier.month,
+    laterMonth: later.month,
+    sameDaysOnly,
+    daysCompared: { earlier: earlier.days, later: later.days },
+    ...compareSpending(within(earlier), within(later)),
+    notes,
+  };
+}
+
+const MAX_DAYS_AHEAD = 92;
+
+/** Recurring payments and income expected from today to a given day (default: end of this month). */
+export async function getUpcomingBills(userId: number, untilDate: string | undefined, now: Date = new Date()) {
+  const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  let until = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 0));
+  if (untilDate) {
+    const parsed = parseDate(untilDate);
+    if (!parsed || parsed < today) return { error: "untilDate must be a date from today onwards" };
+    const latest = new Date(today.getTime() + MAX_DAYS_AHEAD * 24 * 60 * 60 * 1000);
+    until = parsed > latest ? latest : parsed;
+  }
+
+  const [recurring, currency] = await Promise.all([getRecurringPayments(userId, now), getUserCurrency(userId)]);
+  const rates = recurring.some((p) => p.currency !== currency) ? await getExchangeRates(currency) : {};
+  return listUpcoming(recurring, today, until, currency, rates);
+}

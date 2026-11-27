@@ -1,0 +1,203 @@
+// @vitest-environment node
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
+
+type Query = { fields: string[]; where?: SQL; limit?: number };
+
+const h = vi.hoisted(() => ({
+  queries: [] as Query[],
+  respond: (() => []) as (q: Query) => unknown[],
+  rates: {} as Record<string, number>,
+  recurringFor: [] as number[],
+}));
+
+// A stand-in database: records each query's conditions and answers from `respond`.
+vi.mock("@/lib/db", () => ({
+  db: {
+    select: (fields?: Record<string, unknown>) => {
+      const q: Query = { fields: Object.keys(fields ?? {}) };
+      const chain: Record<string, unknown> = {
+        from: () => chain,
+        innerJoin: () => chain,
+        leftJoin: () => chain,
+        where: (w: SQL) => ((q.where = w), chain),
+        orderBy: () => chain,
+        groupBy: () => chain,
+        limit: (n: number) => ((q.limit = n), chain),
+        then: (resolve: (v: unknown) => unknown) => {
+          h.queries.push(q);
+          return Promise.resolve(h.respond(q)).then(resolve);
+        },
+      };
+      return chain;
+    },
+  },
+}));
+vi.mock("@/lib/user-currency", () => ({ getUserCurrency: async () => "EUR" }));
+vi.mock("@/lib/fx", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/fx")>()),
+  getExchangeRates: async () => h.rates,
+}));
+vi.mock("@/lib/recurring-data", () => ({
+  getRecurringPayments: async (userId: number) => (h.recurringFor.push(userId), []),
+}));
+
+import { chatTools } from "@/lib/chat-tools";
+
+const now = new Date(2026, 10, 12, 12);
+const tools = chatTools(7, now);
+const run = (name: keyof typeof tools, input: object = {}) =>
+  (tools[name].execute as unknown as (i: object, o: object) => Promise<Record<string, unknown>>)(input, { toolCallId: "c", messages: [] });
+
+const toSql = (q: Query) => new PgDialect().sqlToQuery(q.where!);
+
+const tx = (amount: string, over: object = {}) => ({
+  description: "MERCADONA VALENCIA", amount, type: "expense", date: new Date("2026-11-03T00:00:00Z"),
+  category: "Groceries", account: "Main", currency: "EUR", ...over,
+});
+
+beforeEach(() => {
+  h.queries = [];
+  h.respond = () => [];
+  h.rates = {};
+  h.recurringFor = [];
+});
+
+describe("getSpendingTotal", () => {
+  it("adds up every match, with no row limit, for this user only", async () => {
+    h.respond = () => Array.from({ length: 80 }, () => tx("2.50"));
+    const result = await run("getSpendingTotal", { type: "expense", search: "merca" });
+
+    expect(result).toMatchObject({ currency: "EUR", count: 80, total: 200 });
+    expect(h.queries).toHaveLength(1);
+    expect(h.queries[0].limit).toBeUndefined();
+    const { sql, params } = toSql(h.queries[0]);
+    expect(sql).toContain('"transactions"."user_id" = $1');
+    expect(params).toEqual([7, "expense", "%merca%"]);
+  });
+
+  it("treats the search text literally and includes the whole end day", async () => {
+    await run("getSpendingTotal", { type: "expense", search: "50%_off", fromDate: "2026-01-01", toDate: "2026-01-31" });
+    expect(toSql(h.queries[0]).params).toEqual([
+      7, "expense", "2026-01-01T00:00:00.000Z", "2026-01-31T23:59:59.999Z", "%50\\%\\_off%",
+    ]);
+  });
+
+  it("finds a category whatever its capitals", async () => {
+    h.respond = (q) => (q.fields.includes("id") ? [{ id: 3, name: "Dining Out" }] : [tx("12")]);
+    const result = await run("getSpendingTotal", { type: "expense", category: "dining out" });
+
+    expect(result.total).toBe(12);
+    expect(toSql(h.queries[0]).params).toEqual([7]); // only this user's categories
+    expect(toSql(h.queries[1]).params).toEqual([7, "expense", 3]);
+  });
+
+  it("says a category does not exist instead of answering zero", async () => {
+    h.respond = () => [{ id: 3, name: "Dining Out" }];
+    const result = await run("getSpendingTotal", { type: "expense", category: "Restaurants" });
+
+    expect(result.error).toBe('There is no category called "Restaurants".');
+    expect(result.availableCategories).toEqual(["Dining Out"]);
+    expect(h.queries).toHaveLength(1);
+  });
+
+  it("can ask for spending without a category", async () => {
+    await run("getSpendingTotal", { type: "expense", category: "Uncategorized" });
+    expect(toSql(h.queries[1]).sql).toContain('"transactions"."category_id" is null');
+  });
+
+  it("rejects a date it cannot read", async () => {
+    const result = await run("getSpendingTotal", { type: "expense", fromDate: "last spring" });
+    expect(result.error).toMatch(/Invalid fromDate/);
+    expect(h.queries).toHaveLength(0);
+  });
+});
+
+describe("getTransactions", () => {
+  it("says how many matched when the list is cut off", async () => {
+    h.respond = (q) => (q.fields.includes("total") ? [{ total: 73 }] : [tx("5"), tx("6")]);
+    const result = await run("getTransactions", { limit: 2, type: "all" });
+
+    expect(result).toMatchObject({ totalMatching: 73, shown: 2 });
+    expect(result.note).toMatch(/Do not add it up/);
+    expect((result.transactions as { date: string }[])[0].date).toBe("2026-11-03");
+    for (const q of h.queries) expect(toSql(q).params[0]).toBe(7);
+  });
+
+  it("has no warning when everything is shown, and never selects bank secrets", async () => {
+    h.respond = (q) => (q.fields.includes("total") ? [{ total: 1 }] : [tx("5")]);
+    const result = await run("getTransactions", { limit: 20, type: "all" });
+
+    expect(result.note).toBeUndefined();
+    const fields = h.queries.flatMap((q) => q.fields).join(" ");
+    expect(fields).not.toMatch(/token|external/i);
+  });
+});
+
+describe("getCategoryBreakdown", () => {
+  it("converts before adding currencies together", async () => {
+    h.rates = { USD: 1.25 };
+    h.respond = () => [tx("50"), tx("50", { currency: "USD" })];
+    const result = await run("getCategoryBreakdown", { fromDate: "2026-11-01", toDate: "2026-11-30" });
+
+    expect(result).toMatchObject({ currency: "EUR", total: 90, categories: [{ category: "Groceries", total: 90, count: 2 }] });
+    expect(result.notes).toEqual(["Amounts in USD were converted to EUR at today's exchange rate."]);
+  });
+});
+
+describe("compareMonths", () => {
+  it("compares with the month before, over the same days while this month is running", async () => {
+    h.respond = () => [
+      tx("40", { date: new Date("2026-10-05T00:00:00Z") }),
+      tx("999", { date: new Date("2026-10-20T00:00:00Z") }), // after day 12: not part of the comparison
+      tx("65", { date: new Date("2026-11-05T00:00:00Z") }),
+    ];
+    const result = await run("compareMonths", { month: 11, year: 2026 });
+
+    expect(result).toMatchObject({
+      earlierMonth: "2026-10", laterMonth: "2026-11", sameDaysOnly: true, earlierTotal: 40, laterTotal: 65, change: 25,
+    });
+    expect((result.notes as string[])[0]).toMatch(/days 1 to 12/);
+    const { params } = toSql(h.queries[0]);
+    expect(params.slice(0, 2)).toEqual([7, "expense"]);
+    expect(params).toContain("2026-10-12T23:59:59.999Z");
+  });
+
+  it("goes back across the new year", async () => {
+    const result = await run("compareMonths", { month: 1, year: 2026 });
+    expect(result).toMatchObject({ earlierMonth: "2025-12", laterMonth: "2026-01", sameDaysOnly: false });
+  });
+
+  it("refuses a month that has not started", async () => {
+    const result = await run("compareMonths", { month: 12, year: 2026 });
+    expect(result.error).toBeDefined();
+    expect(h.queries).toHaveLength(0);
+  });
+});
+
+describe("getUpcomingBills", () => {
+  it("looks to the end of this month for this user", async () => {
+    const result = await run("getUpcomingBills", {});
+    expect(result).toMatchObject({ from: "2026-11-12", to: "2026-11-30", bills: [] });
+    expect(h.recurringFor).toEqual([7]);
+  });
+
+  it("limits how far ahead it predicts and refuses the past", async () => {
+    expect((await run("getUpcomingBills", { untilDate: "2030-01-01" })).to).toBe("2027-02-12");
+    expect((await run("getUpcomingBills", { untilDate: "2026-10-01" })).error).toBeDefined();
+  });
+});
+
+describe("the set of tools", () => {
+  it("only offers lookups, none of which takes a user id", () => {
+    expect(Object.keys(tools).sort()).toEqual([
+      "compareMonths", "getAccounts", "getBudgetStatus", "getCategoryBreakdown", "getSafeToSpend", "getSpendingInsights",
+      "getSpendingSummary", "getSpendingTotal", "getTransactions", "getUpcomingBills",
+    ]);
+    for (const t of Object.values(tools)) {
+      const shape = (t.inputSchema as unknown as { shape: Record<string, unknown> }).shape;
+      expect(Object.keys(shape).join(" ")).not.toMatch(/user/i);
+    }
+  });
+});

@@ -22,7 +22,7 @@ FinanceTrack helps people make a budget, understand where their money goes, and 
 - **Transactions** — add, edit and delete; search, filters and date presets; inline category changes (which teach the merchant rules); CSV export; per-account currencies
 - **Accounts** — manual or bank-connected; retire accounts without losing history; net worth; one **main currency** per user (chosen at sign-up) in which budgets are set, with spending in other currencies converted at today's rate
 - **Categories** — income and expense categories with colours
-- **AI assistant** — optional chat that answers questions about your data and suggests where you could spend less. It is opt-in for each user and sends data to an outside service: read [Privacy](#privacy-and-your-users-data) first
+- **AI assistant** — optional chat that answers questions about your data (totals for a shop or category, what changed between months, what is still safe to spend, which bills are coming) and suggests where you could spend less. It only reads; it cannot change anything. It is opt-in for each user and sends data to an outside service: read [Privacy](#privacy-and-your-users-data) first
 - **Settings** — download everything the app holds about you as one file, delete your account (password required; bank connections are cancelled at TrueLayer on a best-effort basis), and turn the AI assistant on or off
 - **Dark mode and mobile layout**
 
@@ -342,7 +342,8 @@ src/
 │   ├── bank-sync.ts, bank-import.ts, bank-policy.ts, secret-box.ts   # Bank sync, import, credential limits, token encryption
 │   ├── categorize.ts     # Rules that categorise imported transactions
 │   ├── budget-*.ts, safe-to-spend.ts, recurring*.ts, goals*.ts       # Budget maths and the features built on it
-│   ├── spending-insights*.ts, chat-prompt.ts    # Figures and rules for the AI assistant
+│   ├── chat-tools.ts, chat-queries.ts, chat-prompt.ts   # What the AI assistant can look up, and its rules
+│   ├── spending-insights*.ts, spending-analysis.ts, upcoming-bills.ts   # The sums behind those answers
 │   ├── fx.ts, currencies.ts, user-currency.ts   # Main currency and exchange rates
 │   ├── email.ts, email-verification.ts   # Password-reset and confirmation emails (SMTP)
 │   ├── token-hash.ts, token-cleanup.ts   # Emailed links: stored as hashes, expired ones removed
