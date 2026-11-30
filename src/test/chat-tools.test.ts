@@ -209,10 +209,30 @@ describe("getUpcomingBills", () => {
   });
 });
 
+describe("getDataCoverage", () => {
+  it("reads only this user's rows and never asks for bank tokens", async () => {
+    h.respond = (q) => {
+      if (q.fields.includes("externalAccountId"))
+        return [{ id: 1, name: "Main", type: "checking", externalAccountId: "tl-1", connectedAt: new Date("2026-11-10"), lastSyncedAt: new Date("2026-11-12T10:00:00Z"), needsReconnect: false }];
+      if (q.fields.includes("first"))
+        return [{ accountId: 1, first: new Date("2026-08-20T00:00:00Z"), last: new Date("2026-11-11T00:00:00Z"), total: 120 }];
+      return [{ expenseCount: 40, uncategorizedCount: 12 }];
+    };
+    const result = await run("getDataCoverage");
+
+    expect(result).toMatchObject({ firstTransaction: "2026-08-20", totalTransactions: 120 });
+    expect((result.accounts as { status: string }[])[0].status).toBe("up_to_date");
+    expect(h.queries).toHaveLength(3);
+    for (const q of h.queries) expect(toSql(q).params).toContain(7);
+    expect(h.queries.flatMap((q) => q.fields).join(" ")).not.toMatch(/token/i);
+    expect(JSON.stringify(result)).not.toMatch(/tl-1/); // the bank's own account id is not passed on either
+  });
+});
+
 describe("the set of tools", () => {
   it("only offers lookups, none of which takes a user id", () => {
     expect(Object.keys(tools).sort()).toEqual([
-      "compareMonths", "getAccounts", "getBudgetStatus", "getSafeToSpend", "getSpendingInsights",
+      "compareMonths", "getAccounts", "getBudgetStatus", "getDataCoverage", "getSafeToSpend", "getSpendingInsights",
       "getSpendingTotal", "getTransactions", "getUpcomingBills",
     ]);
     for (const t of Object.values(tools)) {

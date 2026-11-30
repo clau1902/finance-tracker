@@ -1,5 +1,5 @@
 /** Database lookups behind the AI assistant's tools. Every query is limited to one user. */
-import { and, count, desc, eq, gte, ilike, inArray, isNull, lte, or, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, ilike, inArray, isNull, lte, max, min, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { accounts, categories, transactions } from "@/lib/schema";
 import { parseDate, parseRangeEnd } from "@/lib/dates";
@@ -17,6 +17,7 @@ import {
   type YearMonth,
 } from "@/lib/spending-analysis";
 import { listUpcoming } from "@/lib/upcoming-bills";
+import { computeCoverage } from "@/lib/data-coverage";
 
 export interface TransactionFilters {
   type?: "income" | "expense" | "all";
@@ -217,4 +218,59 @@ export async function getUpcomingBills(userId: number, untilDate: string | undef
   const [recurring, currency] = await Promise.all([getRecurringPayments(userId, now), getUserCurrency(userId)]);
   const rates = recurring.some((p) => p.currency !== currency) ? await getExchangeRates(currency) : {};
   return listUpcoming(recurring, today, until, currency, rates);
+}
+
+const COVERAGE_RECENT_DAYS = 90;
+
+/** How complete and recent the user's data is (see data-coverage.ts). */
+export async function getDataCoverage(userId: number, now: Date = new Date()) {
+  const since = new Date(now.getTime() - COVERAGE_RECENT_DAYS * 24 * 60 * 60 * 1000);
+  const [accountRows, perAccount, [recent]] = await Promise.all([
+    // Only the columns about the connection's state: never the stored bank tokens.
+    db
+      .select({
+        id: accounts.id,
+        name: accounts.name,
+        type: accounts.type,
+        externalAccountId: accounts.externalAccountId,
+        connectedAt: accounts.connectedAt,
+        lastSyncedAt: accounts.lastSyncedAt,
+        needsReconnect: accounts.needsReconnect,
+      })
+      .from(accounts)
+      .where(and(eq(accounts.userId, userId), eq(accounts.retired, false))),
+    db
+      .select({ accountId: transactions.accountId, first: min(transactions.date), last: max(transactions.date), total: count() })
+      .from(transactions)
+      .where(eq(transactions.userId, userId))
+      .groupBy(transactions.accountId),
+    db
+      .select({
+        expenseCount: count(),
+        uncategorizedCount: sql<number>`count(*) filter (where ${transactions.categoryId} is null)`,
+      })
+      .from(transactions)
+      .where(and(eq(transactions.userId, userId), eq(transactions.type, "expense"), gte(transactions.date, since))),
+  ]);
+
+  const stats = new Map(perAccount.map((r) => [r.accountId, r]));
+  return computeCoverage({
+    accounts: accountRows.map((a) => {
+      const s = stats.get(a.id);
+      return {
+        name: a.name,
+        type: a.type,
+        bankLinked: !!a.externalAccountId,
+        connectedAt: a.connectedAt,
+        lastSyncedAt: a.lastSyncedAt,
+        needsReconnect: a.needsReconnect,
+        firstTransaction: s?.first ? new Date(s.first) : null,
+        lastTransaction: s?.last ? new Date(s.last) : null,
+        transactionCount: Number(s?.total ?? 0),
+      };
+    }),
+    recent: { expenseCount: Number(recent?.expenseCount ?? 0), uncategorizedCount: Number(recent?.uncategorizedCount ?? 0) },
+    recentDays: COVERAGE_RECENT_DAYS,
+    now,
+  });
 }
