@@ -135,25 +135,39 @@ export async function findTransactions(userId: number, filters: TransactionFilte
   };
 }
 
-/** How much, how often and where, over all matching transactions, in the main currency. */
-export async function getSpendingTotal(userId: number, filters: TransactionFilters & { type: "income" | "expense" }) {
-  const built = await buildConditions(userId, filters);
-  if ("error" in built) return built;
+/**
+ * How much, how often and where, over all matching transactions, in the main currency.
+ * `both` gives income and expenses side by side (transfers between own accounts are in neither).
+ */
+export async function getSpendingTotal(
+  userId: number,
+  filters: Omit<TransactionFilters, "type"> & { type: "income" | "expense" | "both" }
+) {
+  const { type, ...rest } = filters;
+  const one = async (kind: "income" | "expense") => {
+    const built = await buildConditions(userId, { ...rest, type: kind });
+    if ("error" in built) return built;
+    const { currency, rows, notes } = await inMainCurrency(userId, await fetchSpendRows(built.conditions));
+    return { currency, ...summarize(rows), notes };
+  };
 
-  const { currency, rows, notes } = await inMainCurrency(userId, await fetchSpendRows(built.conditions));
-  return { type: filters.type, filters, currency, ...summarize(rows), notes };
-}
+  if (type !== "both") {
+    const result = await one(type);
+    return "error" in result ? result : { type, filters: rest, ...result };
+  }
 
-/** Expense spending per category between two days, in the main currency. */
-export async function getCategoryBreakdown(userId: number, fromDate: string, toDate: string) {
-  if (!parseDate(fromDate) || !parseRangeEnd(toDate)) return { error: "Invalid fromDate or toDate" };
-  const built = await buildConditions(userId, { type: "expense", fromDate, toDate });
-  if ("error" in built) return built;
-
-  const { currency, rows, notes } = await inMainCurrency(userId, await fetchSpendRows(built.conditions));
-  const categoryTotals = byCategory(rows);
-  const total = Math.round(categoryTotals.reduce((sum, c) => sum + c.total, 0) * 100) / 100;
-  return { currency, total, categories: categoryTotals, notes };
+  const [income, expenses] = await Promise.all([one("income"), one("expense")]);
+  if ("error" in income) return income;
+  if ("error" in expenses) return expenses;
+  return {
+    type,
+    filters: rest,
+    currency: income.currency,
+    income,
+    expenses,
+    net: Math.round((income.total - expenses.total) * 100) / 100,
+    notes: [...new Set([...income.notes, ...expenses.notes])],
+  };
 }
 
 /** What changed in spending between two months. */

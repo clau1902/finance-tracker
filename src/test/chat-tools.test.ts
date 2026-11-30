@@ -135,14 +135,34 @@ describe("getTransactions", () => {
   });
 });
 
-describe("getCategoryBreakdown", () => {
-  it("converts before adding currencies together", async () => {
+describe("getSpendingTotal: split by category and by currency", () => {
+  it("converts before adding currencies together, and splits by category", async () => {
     h.rates = { USD: 1.25 };
     h.respond = () => [tx("50"), tx("50", { currency: "USD" })];
-    const result = await run("getCategoryBreakdown", { fromDate: "2026-11-01", toDate: "2026-11-30" });
+    const result = await run("getSpendingTotal", { type: "expense", fromDate: "2026-11-01", toDate: "2026-11-30" });
 
-    expect(result).toMatchObject({ currency: "EUR", total: 90, categories: [{ category: "Groceries", total: 90, count: 2 }] });
+    expect(result).toMatchObject({ currency: "EUR", total: 90, byCategory: [{ category: "Groceries", total: 90, count: 2 }] });
     expect(result.notes).toEqual(["Amounts in USD were converted to EUR at today's exchange rate."]);
+  });
+
+  it("gives one month's income and expenses together, with the difference", async () => {
+    h.respond = (q) => {
+      const { params } = toSql(q);
+      return params.includes("income") ? [tx("2000", { type: "income", category: "Salary" })] : [tx("120"), tx("30")];
+    };
+    const result = await run("getSpendingTotal", { type: "both", fromDate: "2026-11-01", toDate: "2026-11-30" });
+
+    expect(result).toMatchObject({ currency: "EUR", net: 1850 });
+    expect(result.income).toMatchObject({ total: 2000, count: 1 });
+    expect(result.expenses).toMatchObject({ total: 150, count: 2 });
+    expect(h.queries).toHaveLength(2);
+    for (const q of h.queries) expect(toSql(q).params[0]).toBe(7);
+  });
+
+  it("reports a category that does not exist once, not twice", async () => {
+    h.respond = () => [{ id: 3, name: "Dining Out" }];
+    const result = await run("getSpendingTotal", { type: "both", category: "Food" });
+    expect(result.error).toMatch(/no category called "Food"/);
   });
 });
 
@@ -192,8 +212,8 @@ describe("getUpcomingBills", () => {
 describe("the set of tools", () => {
   it("only offers lookups, none of which takes a user id", () => {
     expect(Object.keys(tools).sort()).toEqual([
-      "compareMonths", "getAccounts", "getBudgetStatus", "getCategoryBreakdown", "getSafeToSpend", "getSpendingInsights",
-      "getSpendingSummary", "getSpendingTotal", "getTransactions", "getUpcomingBills",
+      "compareMonths", "getAccounts", "getBudgetStatus", "getSafeToSpend", "getSpendingInsights",
+      "getSpendingTotal", "getTransactions", "getUpcomingBills",
     ]);
     for (const t of Object.values(tools)) {
       const shape = (t.inputSchema as unknown as { shape: Record<string, unknown> }).shape;

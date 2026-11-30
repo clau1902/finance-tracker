@@ -4,17 +4,15 @@
  */
 import { tool } from "ai";
 import { z } from "zod";
-import { and, eq, gte, lte, sum } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { transactions, accounts } from "@/lib/schema";
-import { monthStartUTC, monthEndUTC } from "@/lib/dates";
+import { accounts } from "@/lib/schema";
 import { getBudgetsWithSpent } from "@/lib/budget-spend";
 import { getUserCurrency } from "@/lib/user-currency";
 import { getSpendingInsights } from "@/lib/spending-insights-data";
 import { getSafeToSpend } from "@/lib/safe-to-spend-data";
 import {
   findTransactions,
-  getCategoryBreakdown,
   getMonthComparison,
   getSpendingTotal,
   getUpcomingBills,
@@ -38,9 +36,9 @@ export function chatTools(userId: number, now: Date) {
 
     getSpendingTotal: tool({
       description:
-        'Total, count, monthly breakdown and merchants for ALL transactions matching the filters, in the user\'s main currency. Use it for every "how much" or "how many times" question, e.g. spending at a shop, in a category or over a year. Leave the dates out to cover all history. Transfers between own accounts are not counted.',
+        'Total, count, split by category, month-by-month figures and merchants for ALL transactions matching the filters, in the user\'s main currency. Use it for every "how much", "how many times" or "where does my money go" question: spending at a shop, in a category, over a year, or one month\'s income and expenses (for a month, set fromDate to its first day and toDate to its last; use type "both"). Leave the dates out to cover all history. Transfers between own accounts are not counted.',
       inputSchema: z.object({
-        type: z.enum(["income", "expense"]).default("expense"),
+        type: z.enum(["expense", "income", "both"]).default("expense"),
         search,
         category,
         fromDate,
@@ -116,34 +114,6 @@ export function chatTools(userId: number, now: Date) {
       execute: async ({ limit, ...filters }) => findTransactions(userId, filters, limit),
     }),
 
-    getSpendingSummary: tool({
-      description: "Get total income and expenses for a specific month, listed per currency",
-      inputSchema: z.object({ month, year }),
-      execute: async ({ month, year }) => {
-        const start = monthStartUTC(year, month - 1);
-        const end = monthEndUTC(year, month - 1);
-
-        const totals = async (type: "income" | "expense") => {
-          const rows = await db
-            .select({ currency: accounts.currency, total: sum(transactions.amount) })
-            .from(transactions)
-            .innerJoin(accounts, eq(transactions.accountId, accounts.id))
-            .where(
-              and(
-                eq(transactions.userId, userId),
-                eq(transactions.type, type),
-                gte(transactions.date, start),
-                lte(transactions.date, end)
-              )
-            )
-            .groupBy(accounts.currency);
-          return Object.fromEntries(rows.map((r) => [r.currency, parseFloat(String(r.total || 0))]));
-        };
-
-        return { month, year, income: await totals("income"), expenses: await totals("expense") };
-      },
-    }),
-
     getBudgetStatus: tool({
       description: "Get the user's budgets and how much has been spent against each",
       inputSchema: z.object({ month, year }),
@@ -162,16 +132,6 @@ export function chatTools(userId: number, now: Date) {
           };
         });
       },
-    }),
-
-    getCategoryBreakdown: tool({
-      description:
-        "Expense spending broken down by category for a date range, in the user's main currency (other currencies converted)",
-      inputSchema: z.object({
-        fromDate: z.string().describe("Start date ISO format e.g. 2026-03-01"),
-        toDate: z.string().describe("End date ISO format e.g. 2026-03-31"),
-      }),
-      execute: async ({ fromDate, toDate }) => getCategoryBreakdown(userId, fromDate, toDate),
     }),
   };
 }
