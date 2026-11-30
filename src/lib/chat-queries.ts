@@ -9,7 +9,6 @@ import { getUserCurrency } from "@/lib/user-currency";
 import { getRecurringPayments } from "@/lib/recurring-data";
 import { isoDay } from "@/lib/recurring";
 import {
-  byCategory,
   compareSpending,
   comparisonPeriods,
   summarize,
