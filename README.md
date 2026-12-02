@@ -84,6 +84,7 @@ If you run FinanceTrack for other people, **you** decide why and how their data 
 | Account | name, email address (stored in lowercase), password (bcrypt hash only), main currency, when the address was confirmed, and when (if ever) the user agreed to use the AI assistant |
 | Finances | accounts (name, type, balance, currency), transactions (description, amount, date, category, notes), categories, budgets, savings goals, merchant rules learned from the user's corrections |
 | Bank connection | access and refresh tokens (encrypted), the bank's account id, last sync time, and the imported transactions (the last 90 days at connection, then new ones) |
+| AI assistant usage | for each question the assistant answered: when, how many tokens, how many steps and which lookups it used. Never the question or the answer. Deleted after 90 days and with the account |
 | Password reset and email confirmation | one-time reset links (valid for one hour) and confirmation links (valid for 24 hours). Only a hash of each link is stored; used and expired ones are removed (expired ones at startup and on the next reset request) |
 | In the browser | a session cookie (needed to stay signed in) and the theme choice. No analytics, advertising or tracking cookies |
 
@@ -107,14 +108,14 @@ The assistant (the round button at the bottom right) exists only when `ANTHROPIC
 - **Sent:** the user's messages, and the data the assistant looks up to answer them: transaction descriptions (merchant names), amounts and dates, categories, account names and balances, budgets, savings goals, recurring payments, and totals and averages worked out from them. The date is added to every request.
 - **Never sent:** passwords, email addresses, bank tokens, or anything else stored on the account. The assistant's tools only return the fields above.
 - **Only when asked:** data is looked up when a question needs it, not in the background.
-- **Not stored by the app:** the conversation lives in the browser tab and is gone on reload. Only the time the user agreed is stored.
+- **Not stored by the app:** the conversation lives in the browser tab and is gone on reload. Only the time the user agreed is stored, plus the size of each question (see the table above) so the cost can be measured.
 - **Anthropic's side:** according to [Anthropic's API data retention page](https://platform.claude.com/docs/en/build-with-claude/api-and-data-retention) and privacy centre, API inputs and outputs are deleted from their systems within 30 days by default, and API data is not used to train models unless you opt in. Terms change and can differ by agreement, so read the current terms yourself before relying on this. Because Anthropic is a US company, also check how it covers transfers of European users' data.
 
 Provider errors (a bad key, an outage) are written to the server log; the chat only shows "The assistant is unavailable right now". To switch the assistant off for everyone, leave `ANTHROPIC_API_KEY` empty.
 
 ### What users can do themselves
 
-In **Settings**, every user can download all their data (one JSON file: accounts, transactions, budgets, categories, goals and merchant rules; never the password hash or bank tokens), delete their account, and turn the AI assistant on or off. Deleting an account asks for the password again and removes everything linked to it in one step (accounts, transactions, budgets, categories, goals, merchant rules, tokens). Before that, the app asks TrueLayer to cancel each bank connection. That call follows TrueLayer's documentation but has only been tested against mocks, so check it in the sandbox before relying on it. If it fails, the user is told, and the connection lapses on its own.
+In **Settings**, every user can download all their data (one JSON file: accounts, transactions, budgets, categories, goals, merchant rules and the size of their assistant questions; never the password hash or bank tokens), delete their account, and turn the AI assistant on or off. Deleting an account asks for the password again and removes everything linked to it in one step (accounts, transactions, budgets, categories, goals, merchant rules, tokens). Before that, the app asks TrueLayer to cancel each bank connection. That call follows TrueLayer's documentation but has only been tested against mocks, so check it in the sandbox before relying on it. If it fails, the user is told, and the connection lapses on its own.
 
 Email addresses are treated without regard to capital letters (`Ana@Example.com` and `ana@example.com` are the same person), and a unique index stops two accounts for one address.
 
@@ -298,6 +299,7 @@ Demo credentials after seeding:
 |---|---|
 | `npm run db:generate` | After changing `src/lib/schema.ts`, generate the migration SQL file (commit it; it is applied on the next start) |
 | `npm run db:seed` | Seed demo user, categories, transactions, and budgets |
+| `npm run ai:usage [days]` | What the AI assistant has cost: questions, tokens, estimated dollars, the heaviest questions (default last 30 days, at most 90) |
 | `npm run db:studio` | Open Drizzle Studio (visual DB browser) |
 
 ---
@@ -349,6 +351,7 @@ src/
 │   ├── token-hash.ts, token-cleanup.ts   # Emailed links: stored as hashes, expired ones removed
 │   ├── safe-error.ts     # Strips private values from errors before they are logged
 │   ├── user-export.ts, bank-revoke.ts, ai-consent.ts    # Data download, bank access cancellation, AI opt-in
+│   ├── ai-usage.ts, ai-usage-report.ts    # Measuring what each assistant question costs (sizes only)
 │   └── rate-limit.ts     # In-memory rate limiter
 ├── auth.ts               # Full NextAuth config (Node.js runtime)
 ├── auth.config.ts        # Edge-safe auth config (used in proxy)
