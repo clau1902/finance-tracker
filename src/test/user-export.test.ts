@@ -20,6 +20,7 @@ const src = {
   budgets: [{ id: 5, userId: 7, categoryId: 10, month: 11, year: 2026, amount: "300.00", createdAt: created }],
   goals: [{ id: 3, userId: 7, accountId: 2, name: "Trip", targetAmount: "1000.00", startingBalance: "100.00", deadline: "2027-06-30", createdAt: created }],
   rules: [{ id: 1, userId: 7, merchantKey: "mercadona", categoryId: 10, createdAt: created }],
+  aiUsage: [{ id: 1, userId: 7, createdAt: created, model: "claude-sonnet-4-6", messageCount: 3, steps: 2, inputTokens: 5000, outputTokens: 300, cacheReadTokens: 0, cacheWriteTokens: 0, tools: "getSpendingTotal,getSafeToSpend", durationMs: 4200 }],
 };
 
 describe("assembleExport", () => {
@@ -58,8 +59,14 @@ describe("assembleExport", () => {
     expect(out.savingsGoals[0]).toMatchObject({ name: "Trip", account: "Bank", targetAmount: 1000, startingBalance: 100, deadline: "2027-06-30" });
   });
 
+  it("includes how big each assistant question was, and nothing the user typed", () => {
+    expect(out.aiAssistantUsage).toEqual([
+      { at: "2026-01-02T03:04:05.000Z", model: "claude-sonnet-4-6", messages: 3, steps: 2, inputTokens: 5000, outputTokens: 300, lookups: ["getSpendingTotal", "getSafeToSpend"] },
+    ]);
+  });
+
   it("works for someone with no data at all", () => {
-    const empty = assembleExport({ ...src, accounts: [], categories: [], transactions: [], budgets: [], goals: [], rules: [] }, NOW);
+    const empty = assembleExport({ ...src, accounts: [], categories: [], transactions: [], budgets: [], goals: [], rules: [], aiUsage: [] }, NOW);
     expect(empty.transactions).toEqual([]);
     expect(empty.savingsGoals).toEqual([]);
   });

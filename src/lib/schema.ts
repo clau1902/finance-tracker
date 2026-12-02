@@ -9,6 +9,7 @@ import {
   boolean,
   date,
   uniqueIndex,
+  index,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
@@ -137,6 +138,35 @@ export const savingsGoals = pgTable("savings_goals", {
   deadline: date("deadline", { mode: "string" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+/**
+ * One row per question answered by the AI assistant: how big it was and which
+ * lookups it used, so the cost per question can be measured. Never the question,
+ * the answer or any figures. Rows are removed after a while (see ai-usage.ts).
+ */
+export const aiUsage = pgTable(
+  "ai_usage",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    model: text("model").notNull(),
+    /** Messages in the conversation when it was asked: long conversations cost more. */
+    messageCount: integer("message_count").notNull(),
+    /** Round trips to the model (each lookup adds one). */
+    steps: integer("steps").notNull(),
+    inputTokens: integer("input_tokens").notNull(),
+    outputTokens: integer("output_tokens").notNull(),
+    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    /** Names of the lookups used, comma separated (names only). */
+    tools: text("tools").notNull().default(""),
+    durationMs: integer("duration_ms").notNull(),
+  },
+  (t) => [index("ai_usage_user_created_idx").on(t.userId, t.createdAt)]
+);
 
 export const merchantRules = pgTable("merchant_rules", {
   id: serial("id").primaryKey(),

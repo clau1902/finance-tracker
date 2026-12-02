@@ -1,6 +1,6 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { accounts, budgets, categories, merchantRules, savingsGoals, transactions, users } from "@/lib/schema";
+import { accounts, aiUsage, budgets, categories, merchantRules, savingsGoals, transactions, users } from "@/lib/schema";
 import { publicAccountColumns } from "@/lib/account-columns";
 
 type Row = Record<string, unknown>;
@@ -13,6 +13,7 @@ export interface ExportSource {
   budgets: Row[];
   goals: Row[];
   rules: Row[];
+  aiUsage: Row[];
 }
 
 const iso = (v: unknown): string | null => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
@@ -87,6 +88,16 @@ export function assembleExport(src: ExportSource, now: Date = new Date()) {
       merchant: r.merchantKey,
       category: categoryName.get(r.categoryId) ?? null,
     })),
+    // How big each assistant question was (never what was asked or answered); kept for a limited time.
+    aiAssistantUsage: src.aiUsage.map((u) => ({
+      at: iso(u.createdAt),
+      model: u.model,
+      messages: u.messageCount,
+      steps: u.steps,
+      inputTokens: u.inputTokens,
+      outputTokens: u.outputTokens,
+      lookups: u.tools ? String(u.tools).split(",") : [],
+    })),
   };
 }
 
@@ -97,17 +108,18 @@ export async function getUserExport(userId: number, now: Date = new Date()) {
     .where(eq(users.id, userId));
   if (!user) return null;
 
-  const [accountRows, categoryRows, transactionRows, budgetRows, goalRows, ruleRows] = await Promise.all([
+  const [accountRows, categoryRows, transactionRows, budgetRows, goalRows, ruleRows, usageRows] = await Promise.all([
     db.select(publicAccountColumns).from(accounts).where(eq(accounts.userId, userId)).orderBy(asc(accounts.id)),
     db.select().from(categories).where(eq(categories.userId, userId)).orderBy(asc(categories.id)),
     db.select().from(transactions).where(eq(transactions.userId, userId)).orderBy(desc(transactions.date), desc(transactions.id)),
     db.select().from(budgets).where(eq(budgets.userId, userId)).orderBy(desc(budgets.year), desc(budgets.month), asc(budgets.id)),
     db.select().from(savingsGoals).where(eq(savingsGoals.userId, userId)).orderBy(asc(savingsGoals.id)),
     db.select().from(merchantRules).where(eq(merchantRules.userId, userId)).orderBy(asc(merchantRules.merchantKey)),
+    db.select().from(aiUsage).where(eq(aiUsage.userId, userId)).orderBy(desc(aiUsage.createdAt)),
   ]);
 
   return assembleExport(
-    { user, accounts: accountRows, categories: categoryRows, transactions: transactionRows, budgets: budgetRows, goals: goalRows, rules: ruleRows },
+    { user, accounts: accountRows, categories: categoryRows, transactions: transactionRows, budgets: budgetRows, goals: goalRows, rules: ruleRows, aiUsage: usageRows },
     now
   );
 }

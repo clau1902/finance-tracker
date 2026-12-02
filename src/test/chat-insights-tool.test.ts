@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   modelCalls: 0,
   calls: [] as { system: string; toolNames: string[]; sawToolResult: boolean }[],
   insights: vi.fn(),
+  usage: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -23,6 +24,7 @@ vi.mock("@/lib/ai-consent", () => ({ isAiConfigured: () => h.configured, hasAiCo
 vi.mock("@/lib/budget-spend", () => ({ getBudgetsWithSpent: async () => [] }));
 vi.mock("@/lib/user-currency", () => ({ getUserCurrency: async () => "EUR" }));
 vi.mock("@/lib/spending-insights-data", () => ({ getSpendingInsights: h.insights }));
+vi.mock("@/lib/ai-usage", () => ({ recordAiUsage: h.usage }));
 
 const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -77,6 +79,7 @@ beforeEach(() => {
   h.consent = true;
   h.modelCalls = 0;
   h.insights.mockReset();
+  h.usage.mockReset();
   h.insights.mockResolvedValue({ currency: "EUR", categories: [{ category: "Dining Out", averagePerMonth: 220 }] });
 });
 
@@ -91,6 +94,25 @@ describe("chat: suggestions to spend less", () => {
     // The result went back to the model, which then answered.
     expect(h.calls[1].sawToolResult).toBe(true);
     expect(body).toContain("Trim Dining Out.");
+  });
+
+  it("records only the size of the question once it is answered", async () => {
+    await (await ask()).text();
+    expect(h.usage).toHaveBeenCalledTimes(1);
+    const recorded = h.usage.mock.calls[0][0];
+    expect(recorded).toMatchObject({ userId: 7, model: "claude-sonnet-4-6", messageCount: 1, steps: 2, inputTokens: 2, outputTokens: 2, toolNames: ["getSpendingInsights"] });
+    expect(recorded.durationMs).toBeGreaterThanOrEqual(0);
+    const text = JSON.stringify(recorded);
+    expect(text).not.toContain("Where could I spend less");
+    expect(text).not.toContain("Trim Dining Out");
+  });
+
+  it("records nothing when the AI service fails", async () => {
+    h.failProvider = true;
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await (await ask()).text();
+    expect(h.usage).not.toHaveBeenCalled();
+    log.mockRestore();
   });
 
   it("tells the model to rely on the figures and to leave essentials alone", async () => {

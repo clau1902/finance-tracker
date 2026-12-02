@@ -22,6 +22,14 @@ export async function register() {
       console.error("[auth] Expired link cleanup failed:", safeError(err));
     }
 
+    // Remove old usage measurements (non-fatal).
+    try {
+      const { purgeOldAiUsage } = await import("@/lib/ai-usage");
+      await purgeOldAiUsage();
+    } catch (err) {
+      console.error("[ai-usage] Cleanup failed:", safeError(err));
+    }
+
     // Drop bank credentials that outlived our own limits (non-fatal).
     try {
       const { purgeExpiredBankCredentials } = await import("@/lib/bank-sync");

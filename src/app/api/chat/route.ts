@@ -7,6 +7,9 @@ import { chatTools } from "@/lib/chat-tools";
 import { ASSISTANT_UNAVAILABLE, ASSISTANT_OFF } from "@/lib/chat-error";
 import { hasAiConsent, isAiConfigured } from "@/lib/ai-consent";
 import { safeError } from "@/lib/safe-error";
+import { recordAiUsage } from "@/lib/ai-usage";
+
+const MODEL = "claude-sonnet-4-6";
 
 export const maxDuration = 30;
 
@@ -48,16 +51,31 @@ export async function POST(req: NextRequest) {
   }
 
   const now = new Date();
+  const started = Date.now();
 
   try {
   const modelMessages = await convertToModelMessages(messages);
 
   const result = streamText({
-    model: anthropic("claude-sonnet-4-6"),
+    model: anthropic(MODEL),
     system: CHAT_SYSTEM_PROMPT(now),
     messages: modelMessages,
     stopWhen: stepCountIs(5),
     tools: chatTools(userId!, now),
+    // Sizes and counts only, to measure what a question costs. Nothing the user typed or was shown.
+    onFinish: ({ steps, totalUsage }) =>
+      recordAiUsage({
+        userId: userId!,
+        model: MODEL,
+        messageCount: messages.length,
+        steps: steps.length,
+        inputTokens: totalUsage.inputTokens,
+        outputTokens: totalUsage.outputTokens,
+        cacheReadTokens: totalUsage.inputTokenDetails?.cacheReadTokens,
+        cacheWriteTokens: totalUsage.inputTokenDetails?.cacheWriteTokens,
+        toolNames: steps.flatMap((s) => s.toolCalls.map((c) => c.toolName)),
+        durationMs: Date.now() - started,
+      }),
   });
 
   return result.toUIMessageStreamResponse({
