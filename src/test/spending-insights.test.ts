@@ -163,3 +163,70 @@ describe("computeInsights", () => {
     expect(computeInsights({ ...base, goals }).goals).toEqual(goals);
   });
 });
+
+describe("computeInsights: what if", () => {
+  const input: InsightInput = {
+    ...base,
+    spend: [
+      s("2026-08", "Dining Out", 100, 2), s("2026-09", "Dining Out", 100, 2), s("2026-10", "Dining Out", 220, 2),
+      s("2026-08", "Subscriptions", 30, 4), s("2026-09", "Subscriptions", 30, 4), s("2026-10", "Subscriptions", 30, 4),
+    ],
+    recurring: [
+      { name: "Netflix", monthly: 12.99, category: "Subscriptions", frequency: "monthly" },
+      { name: "Gym", monthly: 20, category: "Subscriptions", frequency: "monthly" },
+      { name: "Gym Plus", monthly: 5, category: null, frequency: "monthly" },
+    ],
+    goals: [
+      { name: "Holiday", currency: "EUR", remaining: 600, monthlyNeeded: 150, status: "behind", deadline: "2027-03-01" },
+      { name: "Buffer", currency: "EUR", remaining: 0, monthlyNeeded: null, status: "on_track", deadline: null },
+    ],
+  };
+  const whatIf = (cuts: NonNullable<InsightInput["cuts"]>) => computeInsights({ ...input, cuts }).whatIf!;
+
+  it("is left out unless asked for", () => {
+    expect(computeInsights(input).whatIf).toBeUndefined();
+  });
+
+  it("works out a percentage cut from the usual monthly amount, per month and per year", () => {
+    const w = whatIf([{ kind: "category", category: "dining out", percent: 25 }]); // usual 140
+    expect(w.cuts).toEqual([{ description: "Spend 25% less on Dining Out", monthlySaving: 35 }]);
+    expect(w.totalMonthlySaving).toBe(35);
+    expect(w.totalYearlySaving).toBe(420);
+  });
+
+  it("cannot save more than is usually spent", () => {
+    expect(whatIf([{ kind: "category", category: "Dining Out", amountPerMonth: 500 }]).totalMonthlySaving).toBe(140);
+  });
+
+  it("says what a goal needs and how long it would take with the saving", () => {
+    const w = whatIf([{ kind: "category", category: "Dining Out", amountPerMonth: 100 }]);
+    expect(w.goals[0]).toEqual({ name: "Holiday", monthlyNeeded: 150, savingCoversPercent: 67, monthsToFinish: 6 });
+    expect(w.goals[1]).toEqual({ name: "Buffer", monthlyNeeded: null, savingCoversPercent: null, monthsToFinish: null });
+  });
+
+  it("cancels a recurring payment by name, and does not count it twice with its category", () => {
+    const w = whatIf([
+      { kind: "recurring", name: "netflix" },
+      { kind: "category", category: "Subscriptions", percent: 100 },
+    ]);
+    expect(w.cuts.map((c) => c.monthlySaving)).toEqual([12.99, 30]);
+    expect(w.totalMonthlySaving).toBe(30); // Netflix is part of the 30 Subscriptions spending
+    expect(w.problems[0]).toMatch(/overlap/);
+  });
+
+  it("asks for the full name when two payments match, and reports unknown things", () => {
+    const w = whatIf([
+      { kind: "recurring", name: "Gym" }, // exact name wins over "Gym Plus"
+      { kind: "recurring", name: "Spotify" },
+      { kind: "category", category: "Travel", percent: 10 },
+      { kind: "category", category: "Dining Out" },
+    ]);
+    expect(w.cuts).toEqual([{ description: "Cancel Gym", monthlySaving: 20 }]);
+    expect(w.problems[0]).toContain("Gym, Netflix, Gym Plus");
+    expect(w.problems[1]).toContain("Categories with spending: Dining Out, Subscriptions");
+    expect(w.problems[2]).toMatch(/either percent or amountPerMonth/);
+    const ambiguous = whatIf([{ kind: "recurring", name: "Plus" }, { kind: "recurring", name: "g" }]);
+    expect(ambiguous.cuts).toEqual([{ description: "Cancel Gym Plus", monthlySaving: 5 }]);
+    expect(ambiguous.problems[0]).toMatch(/matches several/);
+  });
+});

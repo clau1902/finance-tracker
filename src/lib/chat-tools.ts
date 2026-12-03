@@ -31,9 +31,24 @@ export function chatTools(userId: number, now: Date) {
   return {
     getSpendingInsights: tool({
       description:
-        "Figures for suggesting where the user could spend less: average monthly spending per category over the last full months, whether each category is rising or falling, this month so far and where it is heading, recurring expenses (each with its category), categories over budget, and unfinished savings goals with how much per month they need. Everything is in the user's main currency. Use it for any question about cutting costs, saving more or reaching a goal.",
-      inputSchema: z.object({}),
-      execute: async () => getSpendingInsights(userId, now),
+        "Figures for suggesting where the user could spend less: average monthly spending per category over the last full months, whether each category is rising or falling, this month so far and where it is heading, recurring expenses (each with its category), categories over budget, and unfinished savings goals with how much per month they need. Everything is in the user's main currency. Use it for any question about cutting costs, saving more or reaching a goal. For \"what if I cancel X / spend 20% less on Y\" questions, pass those in `cuts`: the saving per month and year, and what it means for each goal, is then worked out for you.",
+      inputSchema: z.object({
+        cuts: z
+          .array(
+            z.discriminatedUnion("kind", [
+              z.object({
+                kind: z.literal("category"),
+                category: z.string().max(100).describe("Category name"),
+                percent: z.number().min(1).max(100).optional().describe("Spend this percent less"),
+                amountPerMonth: z.number().positive().max(999_999_999).optional().describe("Or spend this much less each month"),
+              }),
+              z.object({ kind: z.literal("recurring"), name: z.string().max(100).describe("A recurring payment to cancel, as named in recurringExpenses") }),
+            ])
+          )
+          .max(8)
+          .optional(),
+      }),
+      execute: async ({ cuts }) => getSpendingInsights(userId, now, cuts),
     }),
 
     getSpendingTotal: tool({

@@ -8,12 +8,12 @@ import { getBudgetsWithSpent } from "@/lib/budget-spend";
 import { getRecurringPayments } from "@/lib/recurring-data";
 import { monthlyAmount } from "@/lib/recurring";
 import { getGoals } from "@/lib/goals-data";
-import { computeInsights, type Insights, type MonthlySpend } from "@/lib/spending-insights";
+import { computeInsights, type Cut, type Insights, type MonthlySpend } from "@/lib/spending-insights";
 
 /** Months of history before the current one that the averages and trends use. */
 const HISTORY_MONTHS = 3;
 
-export async function getSpendingInsights(userId: number, now: Date = new Date()): Promise<Insights & { currency: string }> {
+export async function getSpendingInsights(userId: number, now: Date = new Date(), cuts?: Cut[]): Promise<Insights & { currency: string }> {
   const year = now.getUTCFullYear();
   const month = now.getUTCMonth() + 1; // 1-12
   const currentMonth = `${year}-${String(month).padStart(2, "0")}`;
@@ -87,6 +87,7 @@ export async function getSpendingInsights(userId: number, now: Date = new Date()
       .filter((g) => g.status !== "done")
       .map((g) => ({ name: g.name, currency: g.currency, remaining: g.remaining, monthlyNeeded: g.monthlyNeeded, status: g.status, deadline: g.deadline })),
     unconverted: [...unconverted],
+    cuts,
   });
 
   return { currency, ...insights };

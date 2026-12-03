@@ -26,6 +26,22 @@ export interface InsightInput {
   goals: { name: string; currency: string; remaining: number; monthlyNeeded: number | null; status: string; deadline: string | null }[];
   /** Currencies whose spending could not be converted and was left out. */
   unconverted: string[];
+  /** "What if" cuts the user asked about; the saving is worked out here too. */
+  cuts?: Cut[];
+}
+
+/** Spending less in a category (by a share or a set amount a month), or cancelling one recurring payment. */
+export type Cut =
+  | { kind: "category"; category: string; percent?: number; amountPerMonth?: number }
+  | { kind: "recurring"; name: string };
+
+export interface WhatIf {
+  cuts: { description: string; monthlySaving: number }[];
+  totalMonthlySaving: number;
+  totalYearlySaving: number;
+  /** For each unfinished goal: what it needs, and how long it would take if all of the saving went to it. */
+  goals: { name: string; monthlyNeeded: number | null; savingCoversPercent: number | null; monthsToFinish: number | null }[];
+  problems: string[];
 }
 
 export type Trend = "rising" | "falling" | "steady" | "new";
@@ -55,6 +71,7 @@ export interface Insights {
   recurringExpenses: { totalMonthly: number; items: InsightInput["recurring"] };
   overBudget: { category: string; limit: number; spent: number }[];
   goals: InsightInput["goals"];
+  whatIf?: WhatIf;
   notes: string[];
 }
 
@@ -77,6 +94,85 @@ const MAX_CATEGORIES = 10;
 const MAX_RECURRING = 10;
 /** Above this share of spending without a category, advice about categories is unreliable. */
 const UNCATEGORIZED_WARN_SHARE = 0.2;
+
+const norm = (v: string) => v.trim().toLowerCase();
+const MAX_CUTS = 8;
+
+/**
+ * The saving from the cuts the user asked about, from their usual monthly spending.
+ * A recurring payment is already part of its category's spending, so the savings in one
+ * category never add up to more than that category's average.
+ */
+export function computeWhatIf(
+  cuts: Cut[],
+  categories: { name: string; average: number }[],
+  recurring: InsightInput["recurring"],
+  goals: InsightInput["goals"]
+): WhatIf {
+  const problems: string[] = [];
+  const done: { description: string; monthlySaving: number; bucket: string }[] = [];
+  const names = categories.filter((c) => c.average > 0).map((c) => c.name);
+
+  for (const cut of cuts.slice(0, MAX_CUTS)) {
+    if (cut.kind === "category") {
+      const row = categories.find((c) => norm(c.name) === norm(cut.category));
+      if (!row || row.average <= 0) {
+        problems.push(`There is no usual spending in "${cut.category}". Categories with spending: ${names.join(", ") || "none"}.`);
+        continue;
+      }
+      if ((cut.percent === undefined) === (cut.amountPerMonth === undefined)) {
+        problems.push(`For "${cut.category}", give either percent or amountPerMonth.`);
+        continue;
+      }
+      const saving = cut.percent !== undefined ? (row.average * Math.min(cut.percent, 100)) / 100 : Math.min(cut.amountPerMonth!, row.average);
+      done.push({
+        description: cut.percent !== undefined ? `Spend ${cut.percent}% less on ${row.name}` : `Spend ${round2(saving)} less a month on ${row.name}`,
+        monthlySaving: saving,
+        bucket: norm(row.name),
+      });
+    } else {
+      const matches = recurring.filter((r) => norm(r.name) === norm(cut.name));
+      const found = matches.length > 0 ? matches : recurring.filter((r) => norm(r.name).includes(norm(cut.name)));
+      if (found.length !== 1) {
+        problems.push(
+          found.length === 0
+            ? `There is no recurring payment called "${cut.name}". Recurring payments: ${recurring.map((r) => r.name).join(", ") || "none"}.`
+            : `"${cut.name}" matches several recurring payments (${found.map((r) => r.name).join(", ")}); use the full name.`
+        );
+        continue;
+      }
+      const item = found[0];
+      done.push({
+        description: `Cancel ${item.name}`,
+        monthlySaving: item.monthly,
+        bucket: item.category ? norm(item.category) : `recurring:${norm(item.name)}`,
+      });
+    }
+  }
+
+  // Never save more in a category than is usually spent there (a cancelled payment is part of it).
+  const cap = new Map(categories.map((c) => [norm(c.name), c.average]));
+  const byBucket = new Map<string, number>();
+  for (const d of done) byBucket.set(d.bucket, (byBucket.get(d.bucket) ?? 0) + d.monthlySaving);
+  let total = 0;
+  for (const [bucket, sum] of byBucket) total += Math.min(sum, cap.get(bucket) ?? sum);
+  if ([...byBucket].some(([bucket, sum]) => sum > (cap.get(bucket) ?? Infinity))) {
+    problems.push("Some cuts overlap (a recurring payment is part of its category's spending), so the total counts each category at most once at its usual amount.");
+  }
+
+  return {
+    cuts: done.map((d) => ({ description: d.description, monthlySaving: round2(d.monthlySaving) })),
+    totalMonthlySaving: round2(total),
+    totalYearlySaving: round2(total * 12),
+    goals: goals.map((g) => ({
+      name: g.name,
+      monthlyNeeded: g.monthlyNeeded,
+      savingCoversPercent: g.monthlyNeeded && total > 0 ? Math.round((total / g.monthlyNeeded) * 100) : null,
+      monthsToFinish: total > 0 && g.remaining > 0 ? Math.ceil(g.remaining / total) : null,
+    })),
+    problems,
+  };
+}
 
 export function computeInsights(input: InsightInput): Insights {
   const { currentMonth, daysElapsed, daysInMonth } = input;
@@ -165,6 +261,9 @@ export function computeInsights(input: InsightInput): Insights {
       .filter((b) => b.spent > b.limit)
       .map((b) => ({ category: b.category, limit: b.limit, spent: b.spent })),
     goals: input.goals,
+    ...(input.cuts && input.cuts.length > 0
+      ? { whatIf: computeWhatIf(input.cuts, rows.map((r) => ({ name: r.name, average: r.average })), recurringExpenses, input.goals) }
+      : {}),
     notes,
   };
 }

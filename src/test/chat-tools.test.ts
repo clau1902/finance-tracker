@@ -34,6 +34,7 @@ vi.mock("@/lib/db", () => ({
     },
   },
 }));
+vi.mock("@/lib/budget-spend", () => ({ getBudgetsWithSpent: async () => [] }));
 vi.mock("@/lib/user-currency", () => ({ getUserCurrency: async () => "EUR" }));
 vi.mock("@/lib/fx", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/fx")>()),
@@ -233,6 +234,18 @@ describe("getDataCoverage", () => {
     for (const q of h.queries) expect(toSql(q).params).toContain(7);
     expect(h.queries.flatMap((q) => q.fields).join(" ")).not.toMatch(/token/i);
     expect(JSON.stringify(result)).not.toMatch(/tl-1/); // the bank's own account id is not passed on either
+  });
+});
+
+describe("getSpendingInsights: what if", () => {
+  it("only works out the saving when cuts are given, and rejects unreasonable ones", async () => {
+    expect((await run("getSpendingInsights", {})).whatIf).toBeUndefined();
+    const result = await run("getSpendingInsights", { cuts: [{ kind: "category", category: "Travel", percent: 10 }] });
+    expect((result.whatIf as { problems: string[] }).problems[0]).toMatch(/no usual spending in "Travel"/);
+
+    const schema = tools.getSpendingInsights.inputSchema as unknown as { safeParse: (v: unknown) => { success: boolean } };
+    expect(schema.safeParse({ cuts: [{ kind: "category", category: "Food", percent: 150 }] }).success).toBe(false);
+    expect(schema.safeParse({ cuts: Array(9).fill({ kind: "recurring", name: "x" }) }).success).toBe(false);
   });
 });
 
