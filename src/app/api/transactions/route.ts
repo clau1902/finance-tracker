@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { transactions, accounts, categories } from "@/lib/schema";
 import { categoryFitsType, categoryMismatchMessage } from "@/lib/transaction-rules";
-import { eq, desc, and, gte, lte, sql, ilike, or } from "drizzle-orm";
+import { eq, desc, and, gte, lte, sql, or } from "drizzle-orm";
+import { containsText } from "@/lib/text-search";
 import { hiddenAccountSecrets } from "@/lib/account-columns";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { transactionSchema } from "@/lib/validate";
 import { balanceEffect } from "@/lib/balance";
 import { parseDate, parseRangeEnd } from "@/lib/dates";
-import { escapeLike, parseOptionalId, parsePagination } from "@/lib/params";
+import { parseOptionalId, parsePagination } from "@/lib/params";
 import { safeError } from "@/lib/safe-error";
 
 export async function GET(req: NextRequest) {
@@ -55,8 +56,7 @@ export async function GET(req: NextRequest) {
     }
     const search = searchParams.get("search");
     if (search) {
-      const pattern = `%${escapeLike(search)}%`;
-      conditions.push(or(ilike(transactions.description, pattern), ilike(transactions.notes, pattern))!);
+      conditions.push(or(containsText(transactions.description, search), containsText(transactions.notes, search))!);
     }
 
     const rows = await db.query.transactions.findMany({

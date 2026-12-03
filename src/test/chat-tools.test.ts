@@ -77,6 +77,13 @@ describe("getSpendingTotal", () => {
     expect(params).toEqual([7, "expense", "%merca%"]);
   });
 
+  it("finds text whatever its accents or capitals", async () => {
+    await run("getSpendingTotal", { type: "expense", search: "CAFÉ Año" });
+    const { sql, params } = toSql(h.queries[0]);
+    expect(sql).toContain("translate(lower(");
+    expect(params).toEqual([7, "expense", "%cafe ano%"]);
+  });
+
   it("treats the search text literally and includes the whole end day", async () => {
     await run("getSpendingTotal", { type: "expense", search: "50%_off", fromDate: "2026-01-01", toDate: "2026-01-31" });
     expect(toSql(h.queries[0]).params).toEqual([

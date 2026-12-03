@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { friendlyChatError } from "@/lib/chat-error";
+import { ChatText } from "@/components/chat-text";
 import { useAiAssistant } from "@/hooks/useAiAssistant";
 import Link from "next/link";
 
@@ -176,13 +177,16 @@ export function AiChat() {
                     </div>
                     <div
                       className={cn(
-                        "max-w-[82%] rounded-xl px-3 py-2 leading-relaxed whitespace-pre-wrap",
+                        "max-w-[82%] rounded-xl px-3 py-2 leading-relaxed",
+                        m.role === "user" && "whitespace-pre-wrap",
                         m.role === "user"
                           ? "bg-primary text-primary-foreground rounded-tr-sm"
                           : "bg-muted text-foreground rounded-tl-sm"
                       )}
                     >
-                      {text || (
+                      {text ? (
+                        m.role === "user" ? text : <ChatText text={text} />
+                      ) : (
                         <span className="text-muted-foreground text-xs italic">Thinking…</span>
                       )}
                     </div>

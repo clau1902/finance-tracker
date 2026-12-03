@@ -1,9 +1,9 @@
 /** Database lookups behind the AI assistant's tools. Every query is limited to one user. */
-import { and, count, desc, eq, gte, ilike, inArray, isNull, lte, max, min, or, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNull, lte, max, min, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { accounts, categories, transactions } from "@/lib/schema";
 import { parseDate, parseRangeEnd } from "@/lib/dates";
-import { escapeLike } from "@/lib/params";
+import { containsText } from "@/lib/text-search";
 import { getExchangeRates } from "@/lib/fx";
 import { getUserCurrency } from "@/lib/user-currency";
 import { getRecurringPayments } from "@/lib/recurring-data";
@@ -44,7 +44,7 @@ async function buildConditions(userId: number, f: TransactionFilters): Promise<{
     if (!to) return { error: `Invalid toDate: ${f.toDate}` };
     conditions.push(lte(transactions.date, to));
   }
-  if (f.search) conditions.push(ilike(transactions.description, `%${escapeLike(f.search)}%`));
+  if (f.search) conditions.push(containsText(transactions.description, f.search));
   if (f.category) {
     // A category that does not exist must not quietly come out as "you spent nothing".
     const own = await db
