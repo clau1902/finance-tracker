@@ -140,15 +140,25 @@ export const DATE_PRESETS: { label: string; getRange: (now?: Date) => { from: st
   { label: "This year", getRange: (n = new Date()) => ({ from: `${n.getFullYear()}-01-01`, to: "" }) },
 ];
 
+/**
+ * One text cell, quoted. A cell that starts with = + - @ (or a tab or return) would run as a
+ * formula when the file is opened in a spreadsheet, and bank descriptions are written by whoever
+ * sent the payment, so those get a leading apostrophe, which spreadsheets show as plain text.
+ */
+function csvText(value: string): string {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 export function buildCsv(transactions: Transaction[]): string {
   const header = ["Date", "Description", "Type", "Amount", "Category", "Account"];
   const rows = transactions.map((tx) => [
     new Date(tx.date).toLocaleDateString(),
-    `"${tx.description.replace(/"/g, '""')}"`,
+    csvText(tx.description),
     tx.type,
     tx.amount,
-    tx.category?.name ?? "",
-    tx.account?.name ?? "",
+    csvText(tx.category?.name ?? ""),
+    csvText(tx.account?.name ?? ""),
   ]);
   return [header, ...rows].map((r) => r.join(",")).join("\n");
 }

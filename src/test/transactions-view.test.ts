@@ -67,6 +67,16 @@ describe("buildCsv", () => {
   it("writes a header and quotes descriptions", () => {
     const csv = buildCsv([tx(1, { description: 'A "B", C', amount: "12.50", category: { name: "Food", color: "#000", icon: "x" } })]).split("\n");
     expect(csv[0]).toBe("Date,Description,Type,Amount,Category,Account");
-    expect(csv[1]).toMatch(/,"A ""B"", C",expense,12\.50,Food,Main$/);
+    expect(csv[1]).toMatch(/,"A ""B"", C",expense,12\.50,"Food","Main"$/);
+  });
+
+  it("stops a description from running as a spreadsheet formula", () => {
+    const lines = buildCsv(["=HYPERLINK(\"http://x\")", "+1", "-1", "@SUM(A1)", "\tx", "plain"].map((d, i) => tx(i, { description: d }))).split("\n");
+    expect(lines[1]).toContain(`"'=HYPERLINK(""http://x"")"`);
+    expect(lines[2]).toContain(`,"'+1",`);
+    expect(lines[3]).toContain(`,"'-1",`);
+    expect(lines[4]).toContain(`,"'@SUM(A1)",`);
+    expect(lines[5]).toContain(`,"'\tx",`);
+    expect(lines[6]).toContain(`,"plain",`);
   });
 });

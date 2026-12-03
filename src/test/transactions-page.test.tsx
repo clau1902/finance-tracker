@@ -235,7 +235,7 @@ describe("Transactions page: changes", () => {
     expect(click).toHaveBeenCalled();
     const csv = await blobs[0].text();
     expect(csv.split("\n")[0]).toBe("Date,Description,Type,Amount,Category,Account");
-    expect(csv.split("\n")[1]).toContain('"SHOP ""ONE"", LTD",expense,12.50,Groceries,Main');
+    expect(csv.split("\n")[1]).toContain('"SHOP ""ONE"", LTD",expense,12.50,"Groceries","Main"');
     click.mockRestore();
   });
 });
