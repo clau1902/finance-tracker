@@ -8,6 +8,7 @@ import { ASSISTANT_UNAVAILABLE, ASSISTANT_OFF } from "@/lib/chat-error";
 import { hasAiConsent, isAiConfigured } from "@/lib/ai-consent";
 import { safeError } from "@/lib/safe-error";
 import { recordAiUsage } from "@/lib/ai-usage";
+import { cachedSystem, withCacheBreakpoint } from "@/lib/chat-cache";
 
 const MODEL = "claude-sonnet-4-6";
 
@@ -58,8 +59,9 @@ export async function POST(req: NextRequest) {
 
   const result = streamText({
     model: anthropic(MODEL),
-    system: CHAT_SYSTEM_PROMPT(now),
+    system: cachedSystem(CHAT_SYSTEM_PROMPT(now)),
     messages: modelMessages,
+    prepareStep: ({ messages: stepMessages }) => ({ messages: withCacheBreakpoint(stepMessages) }),
     stopWhen: stepCountIs(5),
     tools: chatTools(userId!, now),
     // Sizes and counts only, to measure what a question costs. Nothing the user typed or was shown.
