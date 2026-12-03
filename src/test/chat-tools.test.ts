@@ -236,11 +236,34 @@ describe("getDataCoverage", () => {
   });
 });
 
+describe("proposeChanges", () => {
+  it("checks the changes against this user's own data and changes nothing", async () => {
+    h.respond = (q) => {
+      if (q.fields.includes("type") && q.fields.includes("name") && !q.fields.includes("balance")) return [{ id: 1, name: "Groceries", type: "expense" }];
+      if (q.fields.join() === "description") return [{ description: "MERCADONA VALENCIA 01" }];
+      return [];
+    };
+    const result = await run("proposeChanges", { changes: [{ kind: "categorize", merchant: "Mercadona", category: "Groceries" }] });
+
+    expect(result.proposals).toEqual([expect.objectContaining({ kind: "categorize", categoryId: 1, transactionCount: 1 })]);
+    expect(result.note).toMatch(/NOTHING HAS CHANGED YET/);
+    expect(h.queries).toHaveLength(4);
+    for (const q of h.queries) expect(toSql(q).params).toContain(7);
+  });
+
+  it("explains when nothing can be proposed", async () => {
+    const result = await run("proposeChanges", { changes: [{ kind: "budget", category: "Fun", monthlyLimit: 50 }] });
+    expect(result.proposals).toEqual([]);
+    expect((result.problems as string[])[0]).toMatch(/no category called "Fun"/);
+    expect(result.note).toMatch(/Explain the problems/);
+  });
+});
+
 describe("the set of tools", () => {
-  it("only offers lookups, none of which takes a user id", () => {
+  it("only offers lookups and proposals, none of which takes a user id", () => {
     expect(Object.keys(tools).sort()).toEqual([
       "compareMonths", "getAccounts", "getBudgetStatus", "getDataCoverage", "getSafeToSpend", "getSpendingInsights",
-      "getSpendingTotal", "getTransactions", "getUpcomingBills",
+      "getSpendingTotal", "getTransactions", "getUpcomingBills", "proposeChanges",
     ]);
     for (const t of Object.values(tools)) {
       const shape = (t.inputSchema as unknown as { shape: Record<string, unknown> }).shape;

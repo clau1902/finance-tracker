@@ -8,6 +8,9 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { friendlyChatError } from "@/lib/chat-error";
 import { ChatText } from "@/components/chat-text";
+import { ProposalCard, type Decision } from "@/components/ai-proposals";
+import { applyProposal, type Outcome } from "@/lib/apply-proposal";
+import type { Proposal } from "@/lib/chat-proposals";
 import { useAiAssistant } from "@/hooks/useAiAssistant";
 import Link from "next/link";
 
@@ -18,6 +21,17 @@ const STARTERS = [
   "Show me my budget status",
   "What's my biggest expense category?",
 ];
+
+type MessagePart = { type: string; text?: string; state?: string; toolCallId?: string; output?: unknown };
+
+/** The suggestions the assistant has made in a message (each is a card with a Confirm button). */
+function getProposals(parts: MessagePart[]): { id: string; proposals: Proposal[] }[] {
+  return parts.flatMap((p) => {
+    if (p.type !== "tool-proposeChanges" || p.state !== "output-available" || !p.toolCallId) return [];
+    const proposals = (p.output as { proposals?: Proposal[] } | undefined)?.proposals;
+    return proposals && proposals.length > 0 ? [{ id: p.toolCallId, proposals }] : [];
+  });
+}
 
 function getMessageText(parts: { type: string; text?: string }[]): string {
   return parts
@@ -35,6 +49,8 @@ export function AiChat() {
   const ai = useAiAssistant();
   const [consentError, setConsentError] = useState("");
   const [turningOn, setTurningOn] = useState(false);
+  // What the user decided about each suggestion. Kept here, not in the panel, so closing the panel cannot reset it.
+  const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const isLoading = status === "streaming" || status === "submitted";
 
   useEffect(() => {
@@ -54,6 +70,13 @@ export function AiChat() {
   }
 
   const isEmpty = messages.length === 0;
+
+  async function confirmProposals(id: string, proposals: Proposal[]) {
+    setDecisions((d) => (d[id] ? d : { ...d, [id]: { state: "working" } }));
+    const outcomes: Outcome[] = [];
+    for (const p of proposals) outcomes.push(await applyProposal(p));
+    setDecisions((d) => ({ ...d, [id]: { state: "done", outcomes } }));
+  }
 
   async function turnOn() {
     setTurningOn(true);
@@ -152,10 +175,12 @@ export function AiChat() {
                 const text = getMessageText(
                   m.parts as { type: string; text?: string }[]
                 );
-                if (!text && m.role !== "user") return null;
+                const proposals = getProposals(m.parts as MessagePart[]);
+                if (!text && proposals.length === 0 && m.role !== "user") return null;
                 return (
+                  <div key={m.id} className="space-y-2">
+                  {(text || m.role === "user") && (
                   <div
-                    key={m.id}
                     className={cn(
                       "flex gap-2 text-sm",
                       m.role === "user" ? "flex-row-reverse" : "flex-row"
@@ -190,6 +215,17 @@ export function AiChat() {
                         <span className="text-muted-foreground text-xs italic">Thinking…</span>
                       )}
                     </div>
+                  </div>
+                  )}
+                  {proposals.map(({ id, proposals: items }) => (
+                    <ProposalCard
+                      key={id}
+                      proposals={items}
+                      decision={decisions[id]}
+                      onConfirm={() => confirmProposals(id, items)}
+                      onDismiss={() => setDecisions((d) => ({ ...d, [id]: { state: "dismissed" } }))}
+                    />
+                  ))}
                   </div>
                 );
               })

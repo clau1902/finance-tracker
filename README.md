@@ -22,7 +22,7 @@ FinanceTrack helps people make a budget, understand where their money goes, and 
 - **Transactions** — add, edit and delete; search, filters and date presets; inline category changes (which teach the merchant rules); CSV export; per-account currencies
 - **Accounts** — manual or bank-connected; retire accounts without losing history; net worth; one **main currency** per user (chosen at sign-up) in which budgets are set, with spending in other currencies converted at today's rate
 - **Categories** — income and expense categories with colours
-- **AI assistant** — optional chat that answers questions about your data (totals for a shop or category, what changed between months, what is still safe to spend, which bills are coming) and suggests where you could spend less. It only reads; it cannot change anything. It is opt-in for each user and sends data to an outside service: read [Privacy](#privacy-and-your-users-data) first
+- **AI assistant** — optional chat that answers questions about your data (totals for a shop or category, what changed between months, what is still safe to spend, which bills are coming) and suggests where you could spend less. It can also suggest changes (filing a shop's uncategorized spending under a category, a budget, a savings goal), but it never makes them: each suggestion is a card, and nothing changes until you press Confirm. It is opt-in for each user and sends data to an outside service: read [Privacy](#privacy-and-your-users-data) first
 - **Settings** — download everything the app holds about you as one file, delete your account (password required; bank connections are cancelled at TrueLayer on a best-effort basis), and turn the AI assistant on or off
 - **Dark mode and mobile layout**
 
@@ -107,6 +107,7 @@ The assistant (the round button at the bottom right) exists only when `ANTHROPIC
 
 - **Sent:** the user's messages, and the data the assistant looks up to answer them: transaction descriptions (merchant names), amounts and dates, categories, account names and balances, budgets, savings goals, recurring payments, and totals and averages worked out from them. The date is added to every request.
 - **Never sent:** passwords, email addresses, bank tokens, or anything else stored on the account. The assistant's tools only return the fields above.
+- **It cannot change anything by itself:** its tools only read. Its one way to suggest a change shows a card with exactly what would happen; the Confirm button then uses the same checked routes as the rest of the app, as you.
 - **Only when asked:** data is looked up when a question needs it, not in the background.
 - **Not stored by the app:** the conversation lives in the browser tab and is gone on reload. Only the time the user agreed is stored, plus the size of each question (see the table above) so the cost can be measured.
 - **Anthropic's side:** according to [Anthropic's API data retention page](https://platform.claude.com/docs/en/build-with-claude/api-and-data-retention) and privacy centre, API inputs and outputs are deleted from their systems within 30 days by default, and API data is not used to train models unless you opt in. Terms change and can differ by agreement, so read the current terms yourself before relying on this. Because Anthropic is a US company, also check how it covers transfers of European users' data.
@@ -322,7 +323,7 @@ src/
 │   ├── api/              # REST API routes (every route checks the signed-in user)
 │   │   ├── auth/         # NextAuth handler, forgot / reset password
 │   │   ├── register/     # Sign-up (name, email, password, main currency)
-│   │   ├── transactions/ # CRUD + balance updates + server-side search
+│   │   ├── transactions/ # CRUD + balance updates + server-side search; categorize files a merchant's expenses
 │   │   ├── accounts/     # Account management
 │   │   ├── categories/   # Category CRUD
 │   │   ├── budgets/      # Budgets, copy, alerts, safe-to-spend
@@ -345,6 +346,7 @@ src/
 │   ├── categorize.ts     # Rules that categorise imported transactions
 │   ├── budget-*.ts, safe-to-spend.ts, recurring*.ts, goals*.ts       # Budget maths and the features built on it
 │   ├── chat-tools.ts, chat-queries.ts, chat-prompt.ts   # What the AI assistant can look up, and its rules
+│   ├── chat-proposals.ts, apply-proposal.ts   # Changes it can suggest (checked server-side) and applied only on Confirm
 │   ├── spending-insights*.ts, spending-analysis.ts, upcoming-bills.ts   # The sums behind those answers
 │   ├── fx.ts, currencies.ts, user-currency.ts   # Main currency and exchange rates
 │   ├── email.ts, email-verification.ts   # Password-reset and confirmation emails (SMTP)

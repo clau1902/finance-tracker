@@ -11,6 +11,7 @@ import { getBudgetsWithSpent } from "@/lib/budget-spend";
 import { getUserCurrency } from "@/lib/user-currency";
 import { getSpendingInsights } from "@/lib/spending-insights-data";
 import { getSafeToSpend } from "@/lib/safe-to-spend-data";
+import { changeSchema, proposeChanges } from "@/lib/chat-proposals";
 import {
   findTransactions,
   getDataCoverage,
@@ -88,6 +89,13 @@ export function chatTools(userId: number, now: Date) {
         "How complete and recent the user's data is: for each account whether it is linked to a bank and when it was last updated, whether a bank connection has ended, the earliest transaction on record, and how much recent spending has no category. Use it before answering about a long period or \"this year\", when an answer looks too low, or when the user asks whether the data is up to date.",
       inputSchema: z.object({}),
       execute: async () => getDataCoverage(userId, now),
+    }),
+
+    proposeChanges: tool({
+      description:
+        "Suggest changes for the user to confirm: file a merchant's uncategorized expenses under a category, set a budget for this month, or create a savings goal. You cannot make changes yourself. This only shows the user a card with a Confirm button, and nothing happens until they press it. Check the data first (getSpendingTotal with category Uncategorized to see merchants, getSpendingInsights for typical amounts, getAccounts for account names), and propose at most a few at a time.",
+      inputSchema: z.object({ changes: z.array(changeSchema).min(1).max(8) }),
+      execute: async ({ changes }) => proposeChanges(userId, changes, now),
     }),
 
     getAccounts: tool({

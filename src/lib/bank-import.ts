@@ -135,9 +135,9 @@ export async function importBankTransactions(params: {
  */
 export async function rememberMerchantCategory(
   ex: Executor,
-  params: { userId: number; label: string; categoryId: number }
+  params: { userId: number; label: string; categoryId: number; /** Only re-file transactions of this type (default: income and expense). */ type?: "income" | "expense" }
 ): Promise<number> {
-  const { userId, label, categoryId } = params;
+  const { userId, label, categoryId, type } = params;
   const key = merchantKey(label);
   if (!key) return 0;
 
@@ -157,7 +157,7 @@ export async function rememberMerchantCategory(
       and(
         eq(transactions.userId, userId),
         or(eq(transactions.categoryId, uncategorizedId), isNull(transactions.categoryId)),
-        inArray(transactions.type, ["income", "expense"])
+        inArray(transactions.type, type ? [type] : ["income", "expense"])
       )
     );
 

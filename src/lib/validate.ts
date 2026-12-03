@@ -126,3 +126,10 @@ export const goalPatchSchema = z
 export const deleteAccountSchema = z.object({ password: z.string().min(1).max(200) });
 
 export const aiConsentSchema = z.object({ enabled: z.boolean() });
+
+/** File a merchant's uncategorized expenses under a category, and remember the choice for future imports. */
+export const categorizeMerchantSchema = z.object({
+  /** A transaction description from that merchant; the merchant is worked out from it. */
+  merchant: z.string().trim().min(1).max(200),
+  categoryId: z.number().int().positive(),
+});
