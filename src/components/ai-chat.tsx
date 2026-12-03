@@ -12,6 +12,7 @@ import { ProposalCard, type Decision } from "@/components/ai-proposals";
 import { applyProposal, type Outcome } from "@/lib/apply-proposal";
 import type { Proposal } from "@/lib/chat-proposals";
 import { useAiAssistant } from "@/hooks/useAiAssistant";
+import { ASK_ASSISTANT_EVENT } from "@/hooks/useAskAssistant";
 import Link from "next/link";
 
 const STARTERS = [
@@ -56,6 +57,20 @@ export function AiChat() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  // A page's "ask the assistant" button: open the panel and send the question. If the user has not
+  // agreed yet, or an answer is still coming, leave it in the box instead of sending it.
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const question = (e as CustomEvent<{ question?: unknown }>).detail?.question;
+      if (typeof question !== "string" || !question.trim()) return;
+      setOpen(true);
+      if (ai.state === "on" && !isLoading) sendMessage({ text: question.trim() });
+      else setInput(question.trim());
+    };
+    window.addEventListener(ASK_ASSISTANT_EVENT, onAsk);
+    return () => window.removeEventListener(ASK_ASSISTANT_EVENT, onAsk);
+  }, [ai.state, isLoading, sendMessage]);
 
   function submit(text: string) {
     const trimmed = text.trim();

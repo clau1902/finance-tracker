@@ -24,6 +24,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { formatCurrency, formatDate } from "@/lib/format";
 import { currencySymbol } from "@/lib/currencies";
 import type { GoalStatus } from "@/lib/goals";
+import { useAskAssistant } from "@/hooks/useAskAssistant";
+import { AskAssistantButton } from "@/components/ask-assistant-button";
 
 interface Goal {
   id: number;
@@ -92,6 +94,7 @@ function StatusLine({ goal }: { goal: Goal }) {
 
 export function GoalsContent() {
   const [goals, setGoals] = useState<Goal[]>([]);
+  const assistant = useAskAssistant();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
@@ -294,6 +297,14 @@ export function GoalsContent() {
                   )}
                 </div>
                 <StatusLine goal={g} />
+                {(g.status === "behind" || g.status === "overdue") && (
+                  <AskAssistantButton
+                    assistant={assistant}
+                    question={`My savings goal "${g.name}" is ${g.status === "overdue" ? "past its deadline" : "behind"}. How can I get back on track?`}
+                  >
+                    How do I get back on track?
+                  </AskAssistantButton>
+                )}
               </CardContent>
             </Card>
           ))}

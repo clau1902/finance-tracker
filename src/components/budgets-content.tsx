@@ -40,6 +40,8 @@ import { useMainCurrency } from "@/hooks/useMainCurrency";
 import { previousPeriod } from "@/lib/budget-months";
 import { computePace } from "@/lib/budget-pace";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useAskAssistant } from "@/hooks/useAskAssistant";
+import { AskAssistantButton } from "@/components/ask-assistant-button";
 
 interface Budget {
   id: number;
@@ -80,6 +82,7 @@ export function BudgetsContent() {
   const [editing, setEditing] = useState<Budget | null>(null);
   const [editAmount, setEditAmount] = useState("");
   const [editSaving, setEditSaving] = useState(false);
+  const assistant = useAskAssistant();
 
   const fetchBudgets = useCallback(async (month = viewMonth, year = viewYear) => {
     setLoading(true);
@@ -536,6 +539,27 @@ export function BudgetsContent() {
                       {pace.projected !== null && pace.dailyAllowance !== null && " · "}
                       {pace.dailyAllowance !== null && `${formatCurrency(pace.dailyAllowance)}/day left`}
                     </p>
+                  )}
+
+                  {over && (
+                    <div className="mt-2">
+                      <AskAssistantButton
+                        assistant={assistant}
+                        question={`Why am I over my ${budget.category?.name ?? ""} budget in ${MONTH_NAMES[viewMonth - 1]} ${viewYear}, and what could I do about it?`}
+                      >
+                        Why am I over?
+                      </AskAssistantButton>
+                    </div>
+                  )}
+                  {warn && pace.isCurrentMonth && (
+                    <div className="mt-2">
+                      <AskAssistantButton
+                        assistant={assistant}
+                        question={`I am on pace to go over my ${budget.category?.name ?? ""} budget this month. How can I stay within it?`}
+                      >
+                        How do I stay within it?
+                      </AskAssistantButton>
+                    </div>
                   )}
                 </CardContent>
               </Card>
