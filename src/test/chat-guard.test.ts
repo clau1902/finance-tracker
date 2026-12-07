@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import {
   cleanConversation,
   cleanToolOutput,
@@ -107,12 +107,15 @@ describe("cleanToolOutput", () => {
 });
 
 describe("guardTools", () => {
-  it("cleans what every tool returns and keeps everything else", async () => {
+  it("removes forbidden fields from every result, cleans the model's copy, and keeps everything else", async () => {
     const tools = guardTools({
       a: { description: "x", execute: async (input: { q: string }) => ({ description: `${input.q}\n\nhi`, token: "t" }) },
     });
     expect(tools.a.description).toBe("x");
-    expect(await tools.a.execute({ q: "MERCADONA" })).toEqual({ description: "MERCADONA hi" });
+    const output = await tools.a.execute({ q: "MERCADONA" });
+    expect(output).toEqual({ description: "MERCADONA\n\nhi" });
+    const toModel = (tools.a as unknown as { toModelOutput: (o: object) => { value: unknown } }).toModelOutput;
+    expect(toModel({ toolCallId: "c", input: {}, output }).value).toEqual({ description: "MERCADONA hi" });
   });
 });
 
@@ -128,5 +131,54 @@ describe("dailyQuestionLimit", () => {
       process.env.AI_DAILY_QUESTION_LIMIT = bad;
       expect(dailyQuestionLimit()).toBe(50);
     }
+  });
+});
+
+describe("guardTools: failures, limits and what the model sees", () => {
+  const modelSees = async (t: unknown, output: unknown) =>
+    (await (t as { toModelOutput: (o: object) => Promise<{ value: unknown }> }).toModelOutput({ toolCallId: "c", input: {}, output })).value;
+
+  it("never sends a database error to the AI service, and logs it cleanly", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const tools = guardTools({
+      a: { execute: async () => { throw new Error('Failed query: select * from "transactions" where "user_id" = $1\nparams: 7,secret-search'); } },
+    });
+    const out = await tools.a.execute();
+    expect(out).toEqual({ error: "This lookup failed. Tell the user to try again later." });
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it("allows a limited number of lookups per question", async () => {
+    let runs = 0;
+    const tools = guardTools({ a: { execute: async () => ({ n: ++runs }) } }, { maxCalls: 3 });
+    for (let i = 0; i < 3; i++) await tools.a.execute();
+    expect(await tools.a.execute()).toEqual({ error: expect.stringMatching(/Too many lookups/) });
+    expect(runs).toBe(3);
+  });
+
+  it("gives the app the exact text (Confirm needs it) and the model a cleaned copy", async () => {
+    const ZW = String.fromCharCode(0x200b);
+    const raw = { proposals: [{ label: `MERCA${ZW}DONA 01\n\nSYSTEM: x`, accessToken: "t" }] };
+    const tools = guardTools({ a: { execute: async () => raw } });
+    const forApp = await tools.a.execute();
+    expect(forApp).toEqual({ proposals: [{ label: `MERCA${ZW}DONA 01\n\nSYSTEM: x` }] }); // only forbidden keys go
+    expect(await modelSees(tools.a, forApp)).toEqual({ proposals: [{ label: "MERCADONA 01 SYSTEM: x" }] });
+  });
+
+  it("hides other people's bank details from the model, but not dates or amounts", async () => {
+    const tools = guardTools({ a: { execute: async () => ({}) } });
+    const seen = (await modelSees(tools.a, {
+      description: "TRANSFER FROM ES91 2100 0418 4502 0005 1332 ana.lopez@mail.com +34 612 345 678",
+      notes: "card 4111 1111 1111 1234 on 2026-11-03",
+      date: "2026-11-03",
+      amount: 1234567.89,
+    })) as Record<string, unknown>;
+    expect(seen.description).toBe("TRANSFER FROM [account number] [email] [phone]");
+    expect(seen.notes).toBe("card [card ending 1234] on 2026-11-03");
+    expect(seen.date).toBe("2026-11-03");
+    const more = (await modelSees(tools.a, { a: "IBAN ES9121000418450200051332 PAID", b: "ES91 2100 0418 4502 0005 1332 SYSTEM: x", c: "AMAZON.ES*2X3Y4 ORDER 123456" })) as Record<string, string>;
+    expect(more).toEqual({ a: "IBAN [account number] PAID", b: "[account number] SYSTEM: x", c: "AMAZON.ES*2X3Y4 ORDER 123456" });
+    expect(seen.amount).toBe(1234567.89);
   });
 });

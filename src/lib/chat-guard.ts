@@ -5,12 +5,18 @@
  * - The conversation comes from the browser, so it is rebuilt from the parts the
  *   chat really uses: no "system" messages (which would replace the app's rules),
  *   no files, no unknown part types, and sizes kept within limits.
- * - What the lookups return goes to an outside service. Before it leaves, fields
- *   that must never be sent are removed (a last line of defence if a lookup ever
- *   selects too much), and free text, which banks, payment senders and users write,
- *   is cleaned of hidden characters and fake line breaks and shortened.
+ * - What the lookups return goes to an outside service. Fields that must never be
+ *   sent are removed from every result (a last line of defence if a lookup ever
+ *   selects too much). The model then gets a cleaned copy: free text, which banks,
+ *   payment senders and users write, loses hidden characters and fake line breaks,
+ *   is shortened, and other people's bank details (account and card numbers, email
+ *   addresses, phone numbers) are blanked out. The app itself keeps the exact text,
+ *   because Confirm needs it to find the same merchant again.
+ * - A lookup that fails tells the model only that it failed, never the database error.
+ * - A question can run a limited number of lookups.
  */
 import type { UIMessage } from "ai";
+import { safeError } from "@/lib/safe-error";
 
 /** More than this is not a real conversation from the app, and is refused. */
 export const MAX_MESSAGES_ACCEPTED = 200;
@@ -87,12 +93,36 @@ const OTHER_TEXT_CHARS = 1_000;
 // Control characters, zero-width characters and text-direction overrides, which can hide text or disguise it.
 const HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
 
+/**
+ * Other people's details that turn up in descriptions (transfers, Bizum, refunds). The model
+ * never needs them to answer. Order matters: account numbers before card numbers.
+ */
+const REDACTIONS: [RegExp, string | ((match: string) => string)][] = [
+  [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]"],
+  // Account numbers (IBAN), written together or in groups of four.
+  [/\b[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?)\b/g, "[account number]"],
+  [/\b(?:\d[ -]?){12,18}\d\b/g, (m) => `[card ending ${m.replace(/\D/g, "").slice(-4)}]`],
+  [/\+\d[\d ()-]{7,}\d/g, "[phone]"],
+];
+
 function cleanText(value: string, max: number): string {
-  const text = value.replace(HIDDEN, "").replace(/\s+/g, " ").trim();
+  let text = value.replace(HIDDEN, "").replace(/\s+/g, " ").trim();
+  for (const [pattern, replacement] of REDACTIONS) text = text.replace(pattern, replacement as string);
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-/** A copy of a lookup's result that is safe to send to the AI service (see the top of this file). */
+/** The same value without fields that must never leave the server (at any depth). Text is untouched. */
+export function removeForbidden(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(removeForbidden);
+  if (isRecord(value) && !(value instanceof Date)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) if (!FORBIDDEN_KEY.test(k)) out[k] = removeForbidden(v);
+    return out;
+  }
+  return value;
+}
+
+/** The copy of a lookup's result that the model sees (see the top of this file). */
 export function cleanToolOutput(value: unknown, key = ""): unknown {
   if (typeof value === "string") return cleanText(value, FREE_TEXT_KEYS.has(key) ? FREE_TEXT_CHARS : OTHER_TEXT_CHARS);
   if (Array.isArray(value)) return value.map((v) => cleanToolOutput(v, key));
@@ -107,12 +137,41 @@ export function cleanToolOutput(value: unknown, key = ""): unknown {
   return value;
 }
 
-/** Runs every lookup's result through cleanToolOutput. */
-export function guardTools<T extends Record<string, { execute?: unknown }>>(tools: T): T {
+/** Enough for a few rounds of lookups; a model stuck in a loop stops here. */
+export const MAX_LOOKUPS_PER_QUESTION = 12;
+const LOOKUP_FAILED = "This lookup failed. Tell the user to try again later.";
+
+/**
+ * Wraps every lookup: forbidden fields removed, failures and the per-question limit turned
+ * into a plain message, and the model given the cleaned copy (also for earlier lookups that
+ * the browser sends back, when these tools are passed to convertToModelMessages).
+ * Make a new set for each question, because the limit counts per set.
+ */
+export function guardTools<T extends Record<string, { execute?: unknown }>>(
+  tools: T,
+  { maxCalls = MAX_LOOKUPS_PER_QUESTION }: { maxCalls?: number } = {}
+): T {
+  let calls = 0;
   const guarded: Record<string, unknown> = {};
   for (const [name, t] of Object.entries(tools)) {
     const execute = t.execute as ((...args: unknown[]) => Promise<unknown>) | undefined;
-    guarded[name] = execute ? { ...t, execute: async (...args: unknown[]) => cleanToolOutput(await execute(...args)) } : t;
+    if (!execute) {
+      guarded[name] = t;
+      continue;
+    }
+    guarded[name] = {
+      ...t,
+      execute: async (...args: unknown[]) => {
+        if (++calls > maxCalls) return { error: "Too many lookups for one question. Answer with what you already have." };
+        try {
+          return removeForbidden(await execute(...args));
+        } catch (err) {
+          console.error(`[chat] Lookup ${name} failed:`, safeError(err));
+          return { error: LOOKUP_FAILED };
+        }
+      },
+      toModelOutput: ({ output }: { output: unknown }) => ({ type: "json", value: cleanToolOutput(output) }),
+    };
   }
   return guarded as T;
 }

@@ -88,7 +88,8 @@ export async function POST(req: NextRequest) {
   };
 
   try {
-  const modelMessages = await convertToModelMessages(messages);
+  // With the tools, earlier lookups sent back by the browser are cleaned the same way as new ones.
+  const modelMessages = await convertToModelMessages(messages, { tools });
 
   const result = streamText({
     model: anthropic(MODEL),

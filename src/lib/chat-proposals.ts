@@ -34,7 +34,7 @@ export const changeSchema = z.discriminatedUnion("kind", [
     name: z.string().trim().min(1).max(100),
     account: z.string().trim().min(1).max(100).describe("Name of the checking, savings or investment account the goal follows"),
     targetAmount: money,
-    deadline: z.string().optional().describe("Day to reach it by, YYYY-MM-DD"),
+    deadline: z.string().max(40).optional().describe("Day to reach it by, YYYY-MM-DD"),
   }),
 ]);
 export type Change = z.infer<typeof changeSchema>;

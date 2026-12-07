@@ -25,8 +25,8 @@ const month = z.number().int().min(1).max(12).describe("Month number 1–12");
 const year = z.number().int().min(2000).max(2100).describe("Year, e.g. 2026");
 const search = z.string().max(100).optional().describe("Text to find in the transaction description, e.g. a shop name");
 const category = z.string().max(100).optional().describe('Category name, e.g. "Groceries" or "Uncategorized"');
-const fromDate = z.string().optional().describe("Start date, ISO format e.g. 2026-03-01");
-const toDate = z.string().optional().describe("End date (included), ISO format e.g. 2026-03-31");
+const fromDate = z.string().max(40).optional().describe("Start date, ISO format e.g. 2026-03-01");
+const toDate = z.string().max(40).optional().describe("End date (included), ISO format e.g. 2026-03-31");
 
 export function chatTools(userId: number, now: Date) {
   // Every result is cleaned before it is sent to the AI service (see chat-guard.ts).
@@ -96,7 +96,7 @@ export function chatTools(userId: number, now: Date) {
       description:
         "Recurring payments (and recurring income) expected from today until a date, predicted from past transactions, plus ones that were expected but have not appeared. Defaults to the end of this month; at most about three months ahead.",
       inputSchema: z.object({
-        untilDate: z.string().optional().describe("Last day to include, ISO format e.g. 2026-03-31"),
+        untilDate: z.string().max(40).optional().describe("Last day to include, ISO format e.g. 2026-03-31"),
       }),
       execute: async ({ untilDate }) => getUpcomingBills(userId, untilDate, now),
     }),
