@@ -3,7 +3,7 @@
  * sizes and counts only: never the question, the answer or any of the user's
  * figures. Rows are deleted after RETENTION_DAYS.
  */
-import { lt } from "drizzle-orm";
+import { and, count, eq, gte, lt } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { aiUsage } from "@/lib/schema";
 import { safeError } from "@/lib/safe-error";
@@ -41,6 +41,15 @@ export async function recordAiUsage(u: UsageInput): Promise<void> {
   } catch (err) {
     console.error("[ai-usage] Could not record usage:", safeError(err));
   }
+}
+
+/** Questions this user asked since a moment (answered or stopped part-way). */
+export async function countQuestionsSince(userId: number, since: Date): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(aiUsage)
+    .where(and(eq(aiUsage.userId, userId), gte(aiUsage.createdAt, since)));
+  return Number(row?.n ?? 0);
 }
 
 /** Deletes usage rows older than the retention period. */

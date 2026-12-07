@@ -12,6 +12,7 @@ import { getUserCurrency } from "@/lib/user-currency";
 import { getSpendingInsights } from "@/lib/spending-insights-data";
 import { getSafeToSpend } from "@/lib/safe-to-spend-data";
 import { changeSchema, proposeChanges } from "@/lib/chat-proposals";
+import { guardTools } from "@/lib/chat-guard";
 import {
   findTransactions,
   getDataCoverage,
@@ -28,7 +29,8 @@ const fromDate = z.string().optional().describe("Start date, ISO format e.g. 202
 const toDate = z.string().optional().describe("End date (included), ISO format e.g. 2026-03-31");
 
 export function chatTools(userId: number, now: Date) {
-  return {
+  // Every result is cleaned before it is sent to the AI service (see chat-guard.ts).
+  return guardTools({
     getSpendingInsights: tool({
       description:
         "Figures for suggesting where the user could spend less: average monthly spending per category over the last full months, whether each category is rising or falling, this month so far and where it is heading, recurring expenses (each with its category), categories over budget, and unfinished savings goals with how much per month they need. Everything is in the user's main currency. Use it for any question about cutting costs, saving more or reaching a goal. For \"what if I cancel X / spend 20% less on Y\" questions, pass those in `cuts`: the saving per month and year, and what it means for each goal, is then worked out for you.",
@@ -164,5 +166,5 @@ export function chatTools(userId: number, now: Date) {
         });
       },
     }),
-  };
+  });
 }
