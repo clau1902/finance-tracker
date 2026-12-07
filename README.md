@@ -108,6 +108,8 @@ The assistant (the round button at the bottom right) exists only when `ANTHROPIC
 - **Sent:** the user's messages, and the data the assistant looks up to answer them: transaction descriptions (merchant names), amounts and dates, categories, account names and balances, budgets, savings goals, recurring payments, and totals and averages worked out from them. The date is added to every request.
 - **Never sent:** passwords, email addresses, bank tokens, or anything else stored on the account. The assistant's tools only return the fields above.
 - **It cannot change anything by itself:** its tools only read. Its one way to suggest a change shows a card with exactly what would happen; the Confirm button then uses the same checked routes as the rest of the app, as you.
+- **Guardrails on the server:** the conversation the browser sends is rebuilt before use (no "system" messages, files or unknown lookups; questions up to 2,000 characters; only the latest 30 messages are sent). Before any looked-up data leaves for Anthropic, fields such as passwords, email addresses, tokens and bank ids are removed even if a lookup selected them, and text written by banks or payment senders is stripped of hidden characters and fake line breaks and cut to 120 characters, so a crafted payment description cannot pass itself off as instructions. The assistant has no way to send anything anywhere else, its replies cannot show links or images, and it is told never to point users to websites, phone numbers or money transfers.
+- **Limits:** each user can ask `AI_DAILY_QUESTION_LIMIT` questions per 24 hours (default 50; questions stopped part-way count too), at most 20 a minute, and a reply is capped at 1,500 tokens.
 - **Only when asked:** data is looked up when a question needs it, not in the background.
 - **Not stored by the app:** the conversation lives in the browser tab and is gone on reload. Only the time the user agreed is stored, plus the size of each question (see the table above) so the cost can be measured.
 - **Anthropic's side:** according to [Anthropic's API data retention page](https://platform.claude.com/docs/en/build-with-claude/api-and-data-retention) and privacy centre, API inputs and outputs are deleted from their systems within 30 days by default, and API data is not used to train models unless you opt in. Terms change and can differ by agreement, so read the current terms yourself before relying on this. Because Anthropic is a US company, also check how it covers transfers of European users' data.
@@ -253,6 +255,8 @@ TRUELAYER_SANDBOX=true
 
 # AI assistant (optional; see "Privacy and your users' data")
 ANTHROPIC_API_KEY=your-anthropic-api-key
+# Questions each user can ask the assistant per 24 hours (default 50)
+# AI_DAILY_QUESTION_LIMIT=50
 
 # Make new users confirm their email before signing in (needs working SMTP above)
 # REQUIRE_EMAIL_VERIFICATION=true
