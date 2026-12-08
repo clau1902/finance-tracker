@@ -19,6 +19,9 @@ export function friendlyChatError(message: string | undefined): string {
     return ASSISTANT_UNAVAILABLE;
   }
   if (typeof detail === "string") {
+    if (/^You have asked the assistant \d+ questions in the last 24 hours, the most allowed\. Please try again later\.$/.test(detail)) {
+      return "You’ve reached your assistant limit for the last 24 hours. Please try again later.";
+    }
     if (detail.startsWith("Too many requests")) return "You're sending messages too quickly. Wait a moment and try again.";
     if (detail === ASSISTANT_OFF) return ASSISTANT_OFF;
     if (detail === "Unauthorized") return "Your session has expired. Please sign in again.";

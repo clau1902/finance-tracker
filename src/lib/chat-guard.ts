@@ -44,16 +44,22 @@ export function cleanConversation(raw: unknown, toolNames: string[]): CleanResul
   const knownTools = new Set(toolNames.map((n) => `tool-${n}`));
   const messages: UIMessage[] = [];
 
-  for (const m of raw) {
+  for (const [index, m] of raw.entries()) {
     if (!isRecord(m) || !Array.isArray(m.parts)) return { error: "Each message needs a role and parts" };
     // "system" is dropped: the app's own rules are the only system message.
     if (m.role !== "user" && m.role !== "assistant") continue;
     const parts: Part[] = [];
+    let questionLength = 0;
     for (const p of m.parts) {
       if (!isRecord(p) || typeof p.type !== "string") continue;
       if (p.type === "text" && typeof p.text === "string") {
         const limit = m.role === "user" ? MAX_QUESTION_CHARS : MAX_ASSISTANT_TEXT_CHARS;
-        if (m.role === "user" && p.text.length > limit) {
+        if (m.role === "user") questionLength += p.text.length;
+        if (questionLength > limit) {
+          if (index < raw.length - 1) {
+            parts.length = 0;
+            break;
+          }
           return { error: `A question can be at most ${MAX_QUESTION_CHARS} characters` };
         }
         parts.push({ type: "text", text: p.text.slice(0, limit) });
@@ -71,12 +77,15 @@ export function cleanConversation(raw: unknown, toolNames: string[]): CleanResul
 
   // Keep the most recent messages that fit, and start with a question from the user.
   const kept: UIMessage[] = [];
-  let size = 0;
+  let size = 2; // JSON array brackets
   for (let i = messages.length - 1; i >= 0 && kept.length < MAX_MESSAGES_SENT; i--) {
     const length = JSON.stringify(messages[i]).length;
-    if (size + length > MAX_CONVERSATION_CHARS && kept.length > 0) break;
+    if (size + length > MAX_CONVERSATION_CHARS) {
+      if (!kept.length) return { error: "Question exceeds the conversation size limit" };
+      break;
+    }
     kept.unshift(messages[i]);
-    size += length;
+    size += length + 1;
   }
   while (kept.length > 1 && kept[0].role !== "user") kept.shift();
   return { messages: kept };
@@ -103,6 +112,7 @@ const REDACTIONS: [RegExp, string | ((match: string) => string)][] = [
   [/\b[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?)\b/g, "[account number]"],
   [/\b(?:\d[ -]?){12,18}\d\b/g, (m) => `[card ending ${m.replace(/\D/g, "").slice(-4)}]`],
   [/\+\d[\d ()-]{7,}\d/g, "[phone]"],
+  [/\b[6789](?:[ -]?\d){8}\b/g, "[phone]"],
 ];
 
 function cleanText(value: string, max: number): string {

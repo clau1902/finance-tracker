@@ -21,6 +21,7 @@ describe("friendlyChatError", () => {
 
   it("explains a rate limit and an expired session", () => {
     expect(friendlyChatError('{"error":"Too many requests. Please try again later."}')).toContain("too quickly");
+    expect(friendlyChatError('{"error":"You have asked the assistant 5 questions in the last 24 hours, the most allowed. Please try again later."}')).toContain("last 24 hours");
     expect(friendlyChatError('{"error":"Unauthorized"}')).toContain("sign in again");
   });
 

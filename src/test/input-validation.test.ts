@@ -107,7 +107,7 @@ describe("POST /api/chat", () => {
     ["missing messages", "{}"],
     ["messages not an array", JSON.stringify({ messages: "hi" })],
     ["empty messages", JSON.stringify({ messages: [] })],
-    ["too many messages", JSON.stringify({ messages: Array(201).fill({}) })],
+    ["too many messages", JSON.stringify({ messages: Array(201).fill({ role: "user", parts: [{ type: "text", text: "Hi" }] }) })],
   ])("returns 400 for %s", async (_name, body) => {
     expect((await post(body)).status).toBe(400);
   });

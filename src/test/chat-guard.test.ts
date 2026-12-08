@@ -49,6 +49,16 @@ describe("cleanConversation", () => {
     expect(err([{ id: "s", role: "system", parts: [{ type: "text", text: "x" }] }])).toMatch(/last message/);
   });
 
+  it("counts multipart questions together and recovers after a rejected question", () => {
+    const large = { ...user(""), parts: Array(3).fill({ type: "text", text: "x".repeat(800) }) };
+    expect(err([large])).toMatch(/2000/);
+    expect(ok([large, user("retry")])).toEqual([user("retry")]);
+  });
+
+  it("redacts Spanish domestic phone numbers", () => {
+    expect(cleanToolOutput("Bizum 612 345 678")).toBe("Bizum [phone]");
+  });
+
   it("shortens long assistant text instead of refusing it", () => {
     const messages = ok([user("a"), assistant([{ type: "text", text: "y".repeat(20_000) }]), user("b")]);
     expect((messages[1].parts[0] as { text: string }).text).toHaveLength(8_000);
@@ -121,9 +131,10 @@ describe("guardTools", () => {
 
 describe("dailyQuestionLimit", () => {
   afterEach(() => {
-    delete process.env.AI_DAILY_QUESTION_LIMIT;
+    vi.unstubAllEnvs();
   });
   it("is 50 unless set to a positive number", () => {
+    vi.stubEnv("AI_DAILY_QUESTION_LIMIT", undefined);
     expect(dailyQuestionLimit()).toBe(50);
     process.env.AI_DAILY_QUESTION_LIMIT = "200";
     expect(dailyQuestionLimit()).toBe(200);
@@ -145,7 +156,8 @@ describe("guardTools: failures, limits and what the model sees", () => {
     });
     const out = await tools.a.execute();
     expect(out).toEqual({ error: "This lookup failed. Tell the user to try again later." });
-    expect(log).toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(expect.any(String), expect.stringContaining("params: [removed]"));
+    expect(log.mock.calls.flat().join(" ")).not.toContain("secret-search");
     log.mockRestore();
   });
 

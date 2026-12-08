@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { streamText, stepCountIs, convertToModelMessages, type UIMessage, type LanguageModelUsage } from "ai";
+import { streamText, wrapLanguageModel, stepCountIs, convertToModelMessages, type UIMessage, type LanguageModelUsage } from "ai";
 import { anthropic } from "@ai-sdk/anthropic";
 import { requireAuth, applyRateLimit, validateOrigin } from "@/lib/api";
 import { CHAT_SYSTEM_PROMPT } from "@/lib/chat-prompt";
@@ -7,7 +7,7 @@ import { chatTools } from "@/lib/chat-tools";
 import { ASSISTANT_UNAVAILABLE, ASSISTANT_OFF } from "@/lib/chat-error";
 import { hasAiConsent, isAiConfigured } from "@/lib/ai-consent";
 import { safeError } from "@/lib/safe-error";
-import { countQuestionsSince, recordAiUsage } from "@/lib/ai-usage";
+import { reserveQuestion, recordAiUsage } from "@/lib/ai-usage";
 import { cleanConversation, dailyQuestionLimit } from "@/lib/chat-guard";
 import { cachedSystem, withCacheBreakpoint } from "@/lib/chat-cache";
 
@@ -56,7 +56,8 @@ export async function POST(req: NextRequest) {
 
   // A daily allowance per user, so one account cannot run up the AI bill.
   const limit = dailyQuestionLimit();
-  if ((await countQuestionsSince(userId!, new Date(now.getTime() - DAY_MS))) >= limit) {
+  const reservationId = await reserveQuestion(userId!, new Date(now.getTime() - DAY_MS), limit, MODEL, messages.length);
+  if (reservationId === null) {
     return Response.json(
       { error: `You have asked the assistant ${limit} questions in the last 24 hours, the most allowed. Please try again later.` },
       { status: 429 }
@@ -84,19 +85,27 @@ export async function POST(req: NextRequest) {
       cacheWriteTokens: total.inputTokenDetails?.cacheWriteTokens,
       toolNames: steps.flatMap((s) => s.toolCalls.map((c) => c.toolName)),
       durationMs: Date.now() - started,
-    });
+    }, reservationId);
   };
 
   try {
   // With the tools, earlier lookups sent back by the browser are cleaned the same way as new ones.
   const modelMessages = await convertToModelMessages(messages, { tools });
 
+  const model = anthropic(MODEL);
+  const remaining = (steps: { usage: LanguageModelUsage }[]) => steps.reduce((left, step) => left - (step.usage.outputTokens ?? MAX_OUTPUT_TOKENS), MAX_OUTPUT_TOKENS);
   const result = streamText({
-    model: anthropic(MODEL),
+    model,
     system: cachedSystem(CHAT_SYSTEM_PROMPT(now)),
     messages: modelMessages,
-    prepareStep: ({ messages: stepMessages }) => ({ messages: withCacheBreakpoint(stepMessages) }),
-    stopWhen: stepCountIs(5),
+    prepareStep: ({ messages: stepMessages, steps }) => ({
+      messages: withCacheBreakpoint(stepMessages),
+      model: wrapLanguageModel({ model, middleware: {
+        specificationVersion: "v3",
+        transformParams: async ({ params }) => ({ ...params, maxOutputTokens: remaining(steps) }),
+      } }),
+    }),
+    stopWhen: [stepCountIs(5), ({ steps }) => remaining(steps) <= 0],
     maxOutputTokens: MAX_OUTPUT_TOKENS,
     tools,
     // Sizes and counts only, to measure what a question costs. Nothing the user typed or was shown.

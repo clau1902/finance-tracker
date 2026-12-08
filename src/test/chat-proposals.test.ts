@@ -126,3 +126,14 @@ describe("resolveChanges: goal", () => {
     expect(r.problems[3]).toContain("Accounts: Main.");
   });
 });
+
+describe("goal account names shown to the model", () => {
+  it.each([["Holiday  Savings", "Holiday Savings"], ["owner@example.com", "[email]"]])(
+    "resolves %s through its displayed name and refuses ambiguous matches", (name, display) => {
+      const account = { ...known.accounts[0], name };
+      const change = { kind: "goal" as const, name: "Buffer", account: display, targetAmount: 500 };
+      expect(resolveChanges([change], { ...known, accounts: [account] }).proposals[0]).toMatchObject({ accountId: account.id });
+      expect(resolveChanges([change], { ...known, accounts: [account, { ...account, id: 22 }] }).proposals).toEqual([]);
+    }
+  );
+});

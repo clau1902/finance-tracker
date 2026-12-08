@@ -9,6 +9,7 @@ import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { accounts, budgets, categories, transactions } from "@/lib/schema";
+import { cleanToolOutput } from "@/lib/chat-guard";
 import { merchantKey } from "@/lib/categorize";
 import { computeGoalProgress, isCalendarDay } from "@/lib/goals";
 import { localToday } from "@/lib/goals-data";
@@ -140,7 +141,12 @@ export function resolveChanges(changes: Change[], known: Known): { proposals: Pr
         currency: known.mainCurrency,
       });
     } else {
-      const account = known.accounts.find((a) => same(a.name, change.account));
+      const matches = known.accounts.filter((a) => a.type !== "credit" && same(String(cleanToolOutput(a.name, "name")), change.account));
+      if (matches.length > 1) {
+        problems.push("Several accounts share that display name. Choose the account on the Goals page.");
+        continue;
+      }
+      const account = matches[0];
       if (!account || account.type === "credit") {
         const usable = known.accounts.filter((a) => a.type !== "credit").map((a) => a.name);
         problems.push(`There is no checking, savings or investment account called "${change.account}". Accounts: ${usable.join(", ") || "none"}.`);

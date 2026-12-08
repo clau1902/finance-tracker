@@ -28,7 +28,7 @@ vi.mock("@/lib/user-currency", () => ({ getUserCurrency: async () => "EUR" }));
 vi.mock("@/lib/spending-insights-data", () => ({ getSpendingInsights: h.insights }));
 vi.mock("@/lib/ai-usage", () => ({
   recordAiUsage: h.usage,
-  countQuestionsSince: async (...args: unknown[]) => (h.countedFor.push(args), h.asked),
+  reserveQuestion: async (...args: unknown[]) => (h.countedFor.push(args), h.asked >= Number(args[2]) ? null : 17),
 }));
 
 const usage = {
@@ -196,7 +196,7 @@ describe("chat: guardrails", () => {
 
   it("caps how long a reply can be", async () => {
     await (await send([question])).text();
-    expect(h.calls[0].maxOutputTokens).toBe(1500);
+    expect(h.calls.map(c => c.maxOutputTokens)).toEqual([1500, 1499]);
   });
 
   it("stops at the daily allowance for this user, before calling the AI service", async () => {
@@ -205,7 +205,7 @@ describe("chat: guardrails", () => {
     expect(res.status).toBe(429);
     expect((await res.json()).error).toMatch(/50 questions in the last 24 hours/);
     expect(h.modelCalls).toBe(0);
-    expect(h.countedFor[0]).toEqual([7, expect.any(Date)]);
+    expect(h.countedFor[0]).toEqual([7, expect.any(Date), 50, "claude-sonnet-4-6", 1]);
     const since = (h.countedFor[0] as [number, Date])[1];
     expect(Date.now() - since.getTime()).toBeGreaterThan(23.9 * 3600_000);
   });

@@ -3,7 +3,7 @@
  * sizes and counts only: never the question, the answer or any of the user's
  * figures. Rows are deleted after RETENTION_DAYS.
  */
-import { and, count, eq, gte, lt } from "drizzle-orm";
+import { and, count, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { aiUsage } from "@/lib/schema";
 import { safeError } from "@/lib/safe-error";
@@ -24,9 +24,9 @@ export interface UsageInput {
 }
 
 /** Stores one question's size. Never throws: measuring must not break an answer. */
-export async function recordAiUsage(u: UsageInput): Promise<void> {
+export async function recordAiUsage(u: UsageInput, reservationId: number): Promise<void> {
   try {
-    await db.insert(aiUsage).values({
+    await db.update(aiUsage).set({
       userId: u.userId,
       model: u.model,
       messageCount: u.messageCount,
@@ -37,19 +37,24 @@ export async function recordAiUsage(u: UsageInput): Promise<void> {
       cacheWriteTokens: u.cacheWriteTokens ?? 0,
       tools: [...new Set(u.toolNames)].join(","),
       durationMs: Math.max(0, Math.round(u.durationMs)),
-    });
+    }).where(and(eq(aiUsage.id, reservationId), eq(aiUsage.userId, u.userId)));
   } catch (err) {
     console.error("[ai-usage] Could not record usage:", safeError(err));
   }
 }
 
-/** Questions this user asked since a moment (answered or stopped part-way). */
-export async function countQuestionsSince(userId: number, since: Date): Promise<number> {
-  const [row] = await db
-    .select({ n: count() })
-    .from(aiUsage)
-    .where(and(eq(aiUsage.userId, userId), gte(aiUsage.createdAt, since)));
-  return Number(row?.n ?? 0);
+/** Reserve a rolling quota slot before contacting the provider. */
+export async function reserveQuestion(userId: number, since: Date, limit: number, model: string, messageCount: number) {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(71024, ${userId}::int)`);
+    const [row] = await tx.select({ n: count() }).from(aiUsage)
+      .where(and(eq(aiUsage.userId, userId), gte(aiUsage.createdAt, since)));
+    if (row.n >= limit) return null;
+    const [slot] = await tx.insert(aiUsage).values({
+      userId, model, messageCount, steps: 0, inputTokens: 0, outputTokens: 0, durationMs: 0,
+    }).returning({ id: aiUsage.id });
+    return slot.id;
+  }, { isolationLevel: "read committed" });
 }
 
 /** Deletes usage rows older than the retention period. */

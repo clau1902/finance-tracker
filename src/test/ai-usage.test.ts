@@ -6,8 +6,8 @@ import type { SQL } from "drizzle-orm";
 const h = vi.hoisted(() => ({ inserted: [] as unknown[], deleted: [] as SQL[], failInsert: false }));
 vi.mock("@/lib/db", () => ({
   db: {
-    insert: () => ({
-      values: async (v: unknown) => {
+    update: () => ({
+      set: (v: unknown) => ({ where: async () => {
         if (h.failInsert) {
           // What a failed Drizzle query looks like: the values travel in `params`.
           throw Object.assign(new Error('Failed query: insert into "ai_usage" values ($1)\nparams: secret,tok-123'), {
@@ -16,7 +16,7 @@ vi.mock("@/lib/db", () => ({
           });
         }
         h.inserted.push(v);
-      },
+      } }),
     }),
     delete: () => ({ where: async (w: SQL) => void h.deleted.push(w) }),
   },
@@ -40,14 +40,14 @@ describe("recordAiUsage", () => {
     await recordAiUsage({
       userId: 7, model: "claude-sonnet-4-6", messageCount: 3, steps: 3, inputTokens: 9000, outputTokens: 400,
       toolNames: ["getSpendingTotal", "getSafeToSpend", "getSpendingTotal"], durationMs: 3210.6,
-    });
+    }, 17);
     expect(h.inserted).toEqual([
       { userId: 7, model: "claude-sonnet-4-6", messageCount: 3, steps: 3, inputTokens: 9000, outputTokens: 400, cacheReadTokens: 0, cacheWriteTokens: 0, tools: "getSpendingTotal,getSafeToSpend", durationMs: 3211 },
     ]);
   });
 
   it("has no column that could hold what the user typed or was shown", async () => {
-    await recordAiUsage({ userId: 7, model: "m", messageCount: 1, steps: 1, toolNames: [], durationMs: 1 });
+    await recordAiUsage({ userId: 7, model: "m", messageCount: 1, steps: 1, toolNames: [], durationMs: 1 }, 17);
     expect(Object.keys(h.inserted[0] as object).sort()).toEqual(
       ["cacheReadTokens", "cacheWriteTokens", "durationMs", "inputTokens", "messageCount", "model", "outputTokens", "steps", "tools", "userId"]
     );
@@ -56,7 +56,7 @@ describe("recordAiUsage", () => {
   it("never breaks an answer, and logs no values, when the database fails", async () => {
     h.failInsert = true;
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(recordAiUsage({ userId: 7, model: "m", messageCount: 1, steps: 1, toolNames: [], durationMs: 1 })).resolves.toBeUndefined();
+    await expect(recordAiUsage({ userId: 7, model: "m", messageCount: 1, steps: 1, toolNames: [], durationMs: 1 }, 17)).resolves.toBeUndefined();
     const logged = log.mock.calls.flat().join(" ");
     expect(logged).toContain("[ai-usage]");
     expect(logged).toContain("Database query failed");
