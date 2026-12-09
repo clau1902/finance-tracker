@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { categories, merchantRules, transactions } from "@/lib/schema";
 import type { TrueLayerTransaction } from "@/lib/truelayer";
+import { AmbiguousMerchantError, displayedMerchantKey } from "@/lib/chat-merchant";
 import { looksLikeTransfer, merchantKey, suggestCategory } from "@/lib/categorize";
 
 const UNCATEGORIZED = "Uncategorized";
@@ -135,11 +136,43 @@ export async function importBankTransactions(params: {
  */
 export async function rememberMerchantCategory(
   ex: Executor,
-  params: { userId: number; label: string; categoryId: number; /** Only re-file transactions of this type (default: income and expense). */ type?: "income" | "expense" }
+  params: { userId: number; label: string; categoryId: number; expectedDisplayKey?: string; /** Only re-file transactions of this type (default: income and expense). */ type?: "income" | "expense" }
 ): Promise<number> {
   const { userId, label, categoryId, type } = params;
   const key = merchantKey(label);
   if (!key) return 0;
+
+  const uncategorizedId = await getOrCreateUncategorizedId(userId, ex);
+  const eligible = and(
+    eq(transactions.userId, userId),
+    or(eq(transactions.categoryId, uncategorizedId), isNull(transactions.categoryId)),
+    inArray(transactions.type, type ? [type] : ["income", "expense"])
+  );
+  const candidates = await ex
+    .select({ id: transactions.id, description: transactions.description })
+    .from(transactions)
+    .where(eligible);
+
+  const matching = candidates.filter((c) => merchantKey(c.description) === key);
+  if (params.expectedDisplayKey !== undefined) {
+    for (const candidate of candidates) {
+      const sameStoredMerchant = merchantKey(candidate.description) === key;
+      const sameDisplayedMerchant = displayedMerchantKey(candidate.description) === params.expectedDisplayKey;
+      if (sameStoredMerchant !== sameDisplayedMerchant) throw new AmbiguousMerchantError();
+    }
+  }
+
+  const ids = matching.map((c) => c.id).sort((a, b) => a - b);
+  let updated = 0;
+  for (const part of chunks(ids, 500)) {
+    const result = await ex.update(transactions)
+      .set({ categoryId })
+      .where(and(eligible, inArray(transactions.id, part)));
+    updated += result.rowCount ?? 0;
+  }
+  // Manual edits also teach a rule when there are no other matching expenses.
+  // A stale assistant confirmation must leave the winning rule in place.
+  if (params.expectedDisplayKey !== undefined && updated === 0) return 0;
 
   await ex
     .insert(merchantRules)
@@ -149,24 +182,5 @@ export async function rememberMerchantCategory(
       set: { categoryId },
     });
 
-  const uncategorizedId = await getOrCreateUncategorizedId(userId, ex);
-  const candidates = await ex
-    .select({ id: transactions.id, description: transactions.description })
-    .from(transactions)
-    .where(
-      and(
-        eq(transactions.userId, userId),
-        or(eq(transactions.categoryId, uncategorizedId), isNull(transactions.categoryId)),
-        inArray(transactions.type, type ? [type] : ["income", "expense"])
-      )
-    );
-
-  const ids = candidates.filter((c) => merchantKey(c.description) === key).map((c) => c.id);
-  for (const part of chunks(ids, 500)) {
-    await ex
-      .update(transactions)
-      .set({ categoryId })
-      .where(and(eq(transactions.userId, userId), inArray(transactions.id, part)));
-  }
-  return ids.length;
+  return updated;
 }

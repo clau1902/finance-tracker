@@ -121,3 +121,14 @@ describe("AI assistant panel: availability and consent", () => {
     expect(await screen.findByTestId("ai-consent")).toBeTruthy();
   });
 });
+
+it("keeps an oversized question available to edit and explains the limit", async () => {
+  await open();
+  const field = screen.getByPlaceholderText("Ask about your finances…") as HTMLInputElement;
+  fireEvent.change(field, { target: { value: "x".repeat(2001) } });
+  fireEvent.submit(field.form!);
+  expect(field.value.length).toBe(2001);
+  expect(screen.getByRole("alert").textContent).toContain("2000 characters");
+  fireEvent.change(field, { target: { value: "Shorter question" } });
+  expect(screen.queryByRole("alert")).toBeNull();
+});

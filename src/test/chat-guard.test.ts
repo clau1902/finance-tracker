@@ -194,3 +194,8 @@ describe("guardTools: failures, limits and what the model sees", () => {
     expect(seen.amount).toBe(1234567.89);
   });
 });
+
+it("redacts mixed-case account identifiers and omits oversized lookup text", () => {
+  expect(cleanToolOutput("Transfer gb82west12345698765432")).toBe("Transfer [account number]");
+  expect(cleanToolOutput("a".repeat(90_000), "description")).toBe("[long text omitted]");
+});

@@ -32,7 +32,7 @@ vi.mock("@/lib/db", () => {
     select: () => thenable(() => state.selects.shift() ?? []),
     update: (table: unknown) => {
       state.writes.push(`update:${table === accounts ? "accounts" : "transactions"}`);
-      return thenable(() => [state.updatedRow]);
+      return thenable(() => Object.assign([state.updatedRow], { rowCount: 1 }));
     },
     insert: () => ({
       values: () => {

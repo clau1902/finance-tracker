@@ -27,7 +27,7 @@ vi.mock("@/lib/db", () => {
     update: () => ({
       set: (values: unknown) => {
         state.updates.push(values);
-        return thenable(() => []);
+        return thenable(() => ({ rowCount: 2 }));
       },
     }),
   };
@@ -167,4 +167,15 @@ describe("rememberMerchantCategory", () => {
     expect(count).toBe(0);
     expect(state.inserts).toEqual([]);
   });
+});
+
+it("refuses a merchant collision added after the proposal before remembering or filing anything", async () => {
+  const label = "Shop alice@example.com";
+  state.selects = [[{ id: 9 }], [{ id: 1, description: label }, { id: 2, description: "Shop Alice Florist" }]];
+  const { db } = await import("@/lib/db");
+  await expect(rememberMerchantCategory(db as never, {
+    userId: 1, label, categoryId: 1, type: "expense", expectedDisplayKey: "shop email",
+  })).rejects.toThrow("Choose the transactions");
+  expect(state.inserts).toEqual([]);
+  expect(state.updates).toEqual([]);
 });

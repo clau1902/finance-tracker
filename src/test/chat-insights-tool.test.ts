@@ -200,6 +200,7 @@ describe("chat: guardrails", () => {
   });
 
   it("stops at the daily allowance for this user, before calling the AI service", async () => {
+    const earliestCutoff = Date.now() - 24 * 3600_000;
     h.asked = 50;
     const res = await send([question]);
     expect(res.status).toBe(429);
@@ -207,7 +208,8 @@ describe("chat: guardrails", () => {
     expect(h.modelCalls).toBe(0);
     expect(h.countedFor[0]).toEqual([7, expect.any(Date), 50, "claude-sonnet-4-6", 1]);
     const since = (h.countedFor[0] as [number, Date])[1];
-    expect(Date.now() - since.getTime()).toBeGreaterThan(23.9 * 3600_000);
+    expect(since.getTime()).toBeGreaterThanOrEqual(earliestCutoff);
+    expect(since.getTime()).toBeLessThanOrEqual(Date.now() - 24 * 3600_000);
   });
 
   it("lets the owner change the allowance", async () => {

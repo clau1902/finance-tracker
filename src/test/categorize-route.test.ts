@@ -49,7 +49,7 @@ describe("POST /api/transactions/categorize", () => {
     const res = await post({ merchant: "MERCADONA VALENCIA 0123", categoryId: 5 });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ updated: 3 });
-    expect(h.remembered).toEqual([{ userId: 1, label: "MERCADONA VALENCIA 0123", categoryId: 5, type: "expense" }]);
+    expect(h.remembered).toEqual([{ userId: 1, label: "MERCADONA VALENCIA 0123", categoryId: 5, type: "expense", expectedDisplayKey: "mercadona valencia" }]);
   });
 
   it("refuses other origins and signed-out users", async () => {
@@ -80,4 +80,11 @@ describe("POST /api/transactions/categorize", () => {
     expect((await post({ merchant: "X", categoryId: 7 })).status).toBe(400);
     expect(h.remembered).toEqual([]);
   });
+});
+
+it("explains a stale confirmation", async () => {
+  h.updated = 0;
+  const response = await post({ merchant: "Example Shop", categoryId: 5 });
+  expect(response.status).toBe(409);
+  expect((await response.json()).error).toContain("no matching uncategorized expenses");
 });

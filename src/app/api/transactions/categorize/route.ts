@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { categories } from "@/lib/schema";
 import { applyRateLimit, requireAuth, validateOrigin } from "@/lib/api";
 import { categorizeMerchantSchema } from "@/lib/validate";
+import { AmbiguousMerchantError, displayedMerchantKey } from "@/lib/chat-merchant";
 import { rememberMerchantCategory } from "@/lib/bank-import";
 import { categoryFitsType, categoryMismatchMessage, UNCATEGORIZED_NAME } from "@/lib/transaction-rules";
 import { safeError } from "@/lib/safe-error";
@@ -43,13 +44,15 @@ export async function POST(req: NextRequest) {
       if (!categoryFitsType(category, "expense")) {
         return { status: 400, message: categoryMismatchMessage(category, "expense") } as const;
       }
-      const updated = await rememberMerchantCategory(tx, { userId: userId!, label: merchant, categoryId, type: "expense" });
+      const updated = await rememberMerchantCategory(tx, { userId: userId!, label: merchant, categoryId, type: "expense", expectedDisplayKey: displayedMerchantKey(merchant) });
+      if (updated === 0) return { status: 409, message: "There are no matching uncategorized expenses left to file." } as const;
       return { updated } as const;
     });
 
     if ("status" in outcome) return NextResponse.json({ error: outcome.message }, { status: outcome.status });
     return NextResponse.json({ updated: outcome.updated });
   } catch (err) {
+    if (err instanceof AmbiguousMerchantError) return NextResponse.json({ error: err.message }, { status: 409 });
     console.error(safeError(err));
     return NextResponse.json({ error: "Failed to categorize" }, { status: 500 });
   }

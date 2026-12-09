@@ -1,3 +1,6 @@
+export const MAX_QUESTION_CHARS = 2_000;
+export const QUESTION_TOO_LONG = `A question can be at most ${MAX_QUESTION_CHARS} characters`;
+
 /** What the user sees when the assistant fails. Provider errors (bad key, outage, quota) stay in the server log. */
 export const ASSISTANT_UNAVAILABLE = "The assistant is unavailable right now. Please try again later.";
 
@@ -23,6 +26,7 @@ export function friendlyChatError(message: string | undefined): string {
       return "You’ve reached your assistant limit for the last 24 hours. Please try again later.";
     }
     if (detail.startsWith("Too many requests")) return "You're sending messages too quickly. Wait a moment and try again.";
+    if (detail === QUESTION_TOO_LONG) return QUESTION_TOO_LONG;
     if (detail === ASSISTANT_OFF) return ASSISTANT_OFF;
     if (detail === "Unauthorized") return "Your session has expired. Please sign in again.";
   }

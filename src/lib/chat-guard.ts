@@ -15,6 +15,7 @@
  * - A lookup that fails tells the model only that it failed, never the database error.
  * - A question can run a limited number of lookups.
  */
+import { MAX_QUESTION_CHARS, QUESTION_TOO_LONG } from "@/lib/chat-error";
 import type { UIMessage } from "ai";
 import { safeError } from "@/lib/safe-error";
 
@@ -23,8 +24,7 @@ export const MAX_MESSAGES_ACCEPTED = 200;
 /** Only the most recent messages are sent on, within these limits. */
 export const MAX_MESSAGES_SENT = 30;
 export const MAX_CONVERSATION_CHARS = 120_000;
-/** One question from the user. */
-export const MAX_QUESTION_CHARS = 2_000;
+
 const MAX_ASSISTANT_TEXT_CHARS = 8_000;
 
 type Part = UIMessage["parts"][number];
@@ -60,7 +60,7 @@ export function cleanConversation(raw: unknown, toolNames: string[]): CleanResul
             parts.length = 0;
             break;
           }
-          return { error: `A question can be at most ${MAX_QUESTION_CHARS} characters` };
+          return { error: QUESTION_TOO_LONG };
         }
         parts.push({ type: "text", text: p.text.slice(0, limit) });
       } else if (m.role === "assistant" && (p.type === "step-start" || knownTools.has(p.type))) {
@@ -107,15 +107,17 @@ const HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u200B
  * never needs them to answer. Order matters: account numbers before card numbers.
  */
 const REDACTIONS: [RegExp, string | ((match: string) => string)][] = [
-  [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]"],
+  [/(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]"],
   // Account numbers (IBAN), written together or in groups of four.
-  [/\b[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?)\b/g, "[account number]"],
+  [/\b[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?)\b/gi, "[account number]"],
   [/\b(?:\d[ -]?){12,18}\d\b/g, (m) => `[card ending ${m.replace(/\D/g, "").slice(-4)}]`],
   [/\+\d[\d ()-]{7,}\d/g, "[phone]"],
   [/\b[6789](?:[ -]?\d){8}\b/g, "[phone]"],
 ];
 
 function cleanText(value: string, max: number): string {
+  // Omit oversized fields whole so truncation cannot expose part of an identifier.
+  if (value.length > 4096) return "[long text omitted]";
   let text = value.replace(HIDDEN, "").replace(/\s+/g, " ").trim();
   for (const [pattern, replacement] of REDACTIONS) text = text.replace(pattern, replacement as string);
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;

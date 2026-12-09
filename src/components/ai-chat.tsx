@@ -1,12 +1,12 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { useState, useRef, useEffect, FormEvent } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, FormEvent } from "react";
 import { MessageCircle, X, Send, Bot, User, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { friendlyChatError } from "@/lib/chat-error";
+import { friendlyChatError, MAX_QUESTION_CHARS, QUESTION_TOO_LONG } from "@/lib/chat-error";
 import { ChatText } from "@/components/chat-text";
 import { ProposalCard, type Decision } from "@/components/ai-proposals";
 import { applyProposal, type Outcome } from "@/lib/apply-proposal";
@@ -44,6 +44,7 @@ function getMessageText(parts: { type: string; text?: string }[]): string {
 export function AiChat() {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
+  const questionTooLong = input.trim().length > MAX_QUESTION_CHARS;
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const { messages, sendMessage, status, error } = useChat();
@@ -60,12 +61,12 @@ export function AiChat() {
 
   // A page's "ask the assistant" button: open the panel and send the question. If the user has not
   // agreed yet, or an answer is still coming, leave it in the box instead of sending it.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onAsk = (e: Event) => {
       const question = (e as CustomEvent<{ question?: unknown }>).detail?.question;
       if (typeof question !== "string" || !question.trim()) return;
       setOpen(true);
-      if (ai.state === "on" && !isLoading) sendMessage({ text: question.trim() });
+      if (ai.state === "on" && !isLoading && question.trim().length <= MAX_QUESTION_CHARS) sendMessage({ text: question.trim() });
       else setInput(question.trim());
     };
     window.addEventListener(ASK_ASSISTANT_EVENT, onAsk);
@@ -74,7 +75,7 @@ export function AiChat() {
 
   function submit(text: string) {
     const trimmed = text.trim();
-    if (!trimmed || isLoading) return;
+    if (!trimmed || trimmed.length > MAX_QUESTION_CHARS || isLoading) return;
     setInput("");
     sendMessage({ text: trimmed });
   }
@@ -269,6 +270,7 @@ export function AiChat() {
             <div ref={bottomRef} />
           </div>
 
+          {questionTooLong && <p role="alert" className="px-3 text-xs text-destructive">{QUESTION_TOO_LONG}</p>}
           {/* Input */}
           <form
             onSubmit={handleSubmit}
@@ -286,7 +288,7 @@ export function AiChat() {
               type="submit"
               size="icon"
               className="h-9 w-9 shrink-0"
-              disabled={isLoading || !input.trim()}
+              disabled={isLoading || questionTooLong || !input.trim()}
             >
               {isLoading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

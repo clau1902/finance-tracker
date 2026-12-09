@@ -137,3 +137,30 @@ describe("goal account names shown to the model", () => {
     }
   );
 });
+
+it("uses the displayed category and refuses colliding names for budgets and categorization", () => {
+  const category = { id: 8, type: "expense", name: "Pet  Care" };
+  const data = { ...known, categories: [category] };
+  const changes = [
+    { kind: "budget" as const, category: "Pet Care", monthlyLimit: 80 },
+    { kind: "categorize" as const, category: "Pet Care", merchant: "Mercadona" },
+  ];
+  expect(resolveChanges(changes, data).proposals).toHaveLength(2);
+  expect(resolveChanges(changes, { ...data, categories: [category, { ...category, id: 9, name: "Pet Care" }] }).proposals).toEqual([]);
+});
+
+it("resolves a cleaned merchant to its original description only when unique", () => {
+  const changes = [{ kind: "categorize" as const, category: "Groceries", merchant: "Shop [email]" }];
+  const uncategorized = [{ description: "Shop alice@example.com" }];
+  expect(resolveChanges(changes, { ...known, uncategorized }).proposals[0]).toMatchObject({ label: uncategorized[0].description });
+  expect(resolveChanges(changes, { ...known, uncategorized: [...uncategorized, { description: "Shop bob@example.com" }] }).proposals).toEqual([]);
+});
+
+it.each(["Shop Alice Market", "Shop Alice Florist"])("refuses a displayed merchant whose stored key also covers %s", description => {
+  const uncategorized = [{ description: "Shop alice@example.com" }, { description }];
+  for (const merchant of ["Shop [email]", "Shop Alice"]) {
+    const result = resolveChanges([{ kind: "categorize", merchant, category: "Groceries" }], { ...known, uncategorized });
+    expect(result.proposals).toEqual([]);
+    expect(result.problems[0]).toContain("Choose the transactions");
+  }
+});

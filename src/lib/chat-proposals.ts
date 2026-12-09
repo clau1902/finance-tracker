@@ -10,6 +10,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { accounts, budgets, categories, transactions } from "@/lib/schema";
 import { cleanToolOutput } from "@/lib/chat-guard";
+import { AmbiguousMerchantError, displayedMerchantKey } from "@/lib/chat-merchant";
 import { merchantKey } from "@/lib/categorize";
 import { computeGoalProgress, isCalendarDay } from "@/lib/goals";
 import { localToday } from "@/lib/goals-data";
@@ -86,7 +87,12 @@ export function resolveChanges(changes: Change[], known: Known): { proposals: Pr
   const expenseNames = known.categories.filter((c) => c.type === "expense" && !same(c.name, UNCATEGORIZED_NAME)).map((c) => c.name);
 
   const findCategory = (name: string) => {
-    const found = known.categories.find((c) => same(c.name, name));
+    const matches = known.categories.filter((c) => same(String(cleanToolOutput(c.name, "category")), name));
+    if (matches.length > 1) {
+      problems.push("Several categories share that display name. Choose the category in the app.");
+      return null;
+    }
+    const found = matches[0];
     if (!found || same(found.name, UNCATEGORIZED_NAME)) {
       problems.push(`There is no category called "${name}". The expense categories are: ${expenseNames.join(", ") || "none yet"}.`);
       return null;
@@ -105,13 +111,24 @@ export function resolveChanges(changes: Change[], known: Known): { proposals: Pr
       const wanted = merchantKey(change.merchant);
       // A merchant is told apart by the first two words of its description, so "MERCADONA" alone
       // can mean "MERCADONA VALENCIA": accept it when only one merchant starts that way.
-      const keys = [...new Set(known.uncategorized.map((t) => merchantKey(t.description)))];
-      const candidates = keys.includes(wanted) ? [wanted] : keys.filter((k) => wanted && k.startsWith(`${wanted} `));
-      if (candidates.length > 1) {
-        problems.push(`"${change.merchant}" matches more than one merchant (${candidates.join(", ")}). Propose each one by its full name.`);
+      const merchants = known.uncategorized.map(({ description }) => ({
+        description,
+        key: merchantKey(description),
+        visible: displayedMerchantKey(description),
+      }));
+      const exact = merchants.some((m) => m.visible === wanted);
+      const matching = merchants.filter((m) => wanted && (exact ? m.visible === wanted : m.visible.startsWith(`${wanted} `)));
+      const candidates = new Set(matching.map((m) => m.key));
+      if (candidates.size > 1) {
+        const labels = [...new Set(matching.map((m) => m.visible))];
+        problems.push(`"${change.merchant}" matches more than one merchant (${labels.join(", ")}). Choose the transactions in the app.`);
         continue;
       }
-      const matches = candidates.length === 1 ? known.uncategorized.filter((t) => merchantKey(t.description) === candidates[0]) : [];
+      const matches = merchants.filter((m) => m.key && candidates.has(m.key));
+      if (new Set(matches.map((m) => m.visible)).size > 1) {
+        problems.push(new AmbiguousMerchantError().message);
+        continue;
+      }
       if (matches.length === 0) {
         problems.push(`There are no uncategorized expenses for "${change.merchant}".`);
         continue;
