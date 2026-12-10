@@ -5,6 +5,8 @@
  * rest of the app's month bucketing).
  */
 
+import { cleanToolOutput } from "@/lib/chat-guard";
+
 export interface MonthlySpend {
   month: string;
   categoryId: number | null;
@@ -96,6 +98,7 @@ const MAX_RECURRING = 10;
 const UNCATEGORIZED_WARN_SHARE = 0.2;
 
 const norm = (v: string) => v.trim().toLowerCase();
+const lookupNames = (name: string) => [norm(name), norm(String(cleanToolOutput(name, "name")))];
 const MAX_CUTS = 8;
 
 /**
@@ -115,7 +118,12 @@ export function computeWhatIf(
 
   for (const cut of cuts.slice(0, MAX_CUTS)) {
     if (cut.kind === "category") {
-      const row = categories.find((c) => norm(c.name) === norm(cut.category));
+      const matches = categories.filter(c => c.average > 0 && lookupNames(c.name).includes(norm(cut.category)));
+      if (matches.length > 1) {
+        problems.push("Several spending categories match that name. Ask for a more specific name.");
+        continue;
+      }
+      const row = matches[0];
       if (!row || row.average <= 0) {
         problems.push(`There is no usual spending in "${cut.category}". Categories with spending: ${names.join(", ") || "none"}.`);
         continue;
@@ -131,8 +139,8 @@ export function computeWhatIf(
         bucket: norm(row.name),
       });
     } else {
-      const matches = recurring.filter((r) => norm(r.name) === norm(cut.name));
-      const found = matches.length > 0 ? matches : recurring.filter((r) => norm(r.name).includes(norm(cut.name)));
+      const matches = recurring.filter((r) => lookupNames(r.name).includes(norm(cut.name)));
+      const found = matches.length > 0 ? matches : recurring.filter((r) => lookupNames(r.name).some(name => name.includes(norm(cut.name))));
       if (found.length !== 1) {
         problems.push(
           found.length === 0

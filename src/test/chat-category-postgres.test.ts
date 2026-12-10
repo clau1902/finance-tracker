@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
-import { inArray } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { users, categories, accounts, transactions } from "@/lib/schema";
 import { findTransactions, getSpendingTotal } from "@/lib/chat-queries";
@@ -28,10 +28,16 @@ it.skipIf(process.env.TEST_CHAT_CATEGORY_POSTGRES !== "1")("resolves colliding n
     await insert(otherUser, "999", "2026-01-01");
     await insert(petA, "35", "2026-01-01");
     expect(petB.id).not.toBe(petA.id);
+    const [builtin] = await db.insert(categories).values(["Uncategorized", "uncategorized"].map(name => ({
+      userId: a.id, name, type: "expense" as const,
+    }))).returning();
+    await insert(builtin, "11", "2026-01-01");
+    await db.insert(transactions).values({ userId: a.id, accountId: wallets[0].id, description: "Cafe jane@example.com", type: "expense", amount: "3" });
     const filters = { category: "Other", type: "expense" as const };
     for (const [extra, expected] of [
       [{ toDate: "2025-12-31" }, 0], [{ toDate: "2026-01-31" }, 50], [{ fromDate: "2026-02-01" }, 20],
-      [{ combineMatchingCategories: true }, 70], [{ category: "Pet Care" }, 35],
+      [{ combineMatchingCategories: true }, 70], [{ category: "Pet Care" }, 35], [{ category: "Uncategorized" }, 14],
+      [{ category: "Uncategorized", search: "Cafe [email]" }, 3],
     ] as const) {
       const query = { ...filters, ...extra };
       expect(await getSpendingTotal(a.id, query)).toMatchObject({ total: expected });
@@ -39,6 +45,34 @@ it.skipIf(process.env.TEST_CHAT_CATEGORY_POSTGRES !== "1")("resolves colliding n
       if ("error" in list) throw new Error(list.error);
       expect(list.transactions.reduce((sum, t) => sum + t.amount, 0)).toBe(expected);
     }
+    await db.execute(sql`insert into transactions (user_id, account_id, category_id, description, type, amount)
+      select ${a.id}, ${wallets[0].id}, ${regular.id}, 'Unrelated reference ' || n, 'expense', 1
+      from generate_series(1, 1000) n`);
+    for (const [description, search] of [
+      ["Cafe 123 jane@example.com", "Cafe [email]"],
+      ["Card 4444 3333 2222 1111", "Card [card ending 1111]"],
+      ["Shop\u200bfront  Plaza", "shopfront plaza"],
+      ["😀".repeat(2050), "[long text omitted]"],
+      ["x".repeat(140), "x…"],
+      ["Corner\u2028Shop", "Corner Shop"],
+      ["Cafe\u000bLuna", "Cafe Luna"],
+      ["МАГАЗИН", "магазин"],
+      ["АПТЕКА jane@example.com", "аптека [email]"],
+      ["Discount 50%_off", "50%_off"],
+    ]) {
+      await db.insert(transactions).values({ userId: a.id, accountId: wallets[0].id, categoryId: petA.id,
+        description, type: "expense", amount: "4" });
+      await db.insert(transactions).values({ userId: b.id, accountId: wallets[1].id, categoryId: otherUser.id,
+        description, type: "expense", amount: "999" });
+      const narrow = { category: "Pet Care", type: "expense" as const, search };
+      expect(await findTransactions(a.id, narrow, 1), search).toMatchObject({ shown: 1, totalMatching: 1 });
+      expect(await getSpendingTotal(a.id, narrow)).toMatchObject({ total: 4 });
+      if (search === "магазин") {
+        expect(await findTransactions(a.id, { search }, 1)).toMatchObject({ totalMatching: 1 });
+        expect(await getSpendingTotal(a.id, { search, type: "expense" })).toMatchObject({ total: 4 });
+      }
+    }
+    expect(await findTransactions(a.id, { search: "absent merchant" }, 1)).toMatchObject({ shown: 0, totalMatching: 0 });
     expect(await getSpendingTotal(a.id, filters)).toHaveProperty("error");
     expect(await findTransactions(a.id, filters, 50)).toHaveProperty("error");
   } finally {

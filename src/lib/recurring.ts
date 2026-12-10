@@ -60,9 +60,11 @@ const GRACE_DAYS: Record<Frequency, number> = { weekly: 2, biweekly: 3, monthly:
 /** How many payments a year, for turning any frequency into a monthly cost. */
 const PER_YEAR: Record<Frequency, number> = { weekly: 52, biweekly: 26, monthly: 12 };
 
+export const BANK_REFERENCE = /\b[\w*#-]*\d{3,}[\w*#-]*\b/g;
+
 /** Drops reference numbers banks append to descriptions ("NETFLIX.COM 2208" -> "NETFLIX.COM"). */
 export function displayName(description: string): string {
-  const cleaned = description.replace(/\b[\w*#-]*\d{3,}[\w*#-]*\b/g, " ").replace(/\s+/g, " ").trim();
+  const cleaned = description.replace(BANK_REFERENCE, " ").replace(/\s+/g, " ").trim();
   return cleaned || description.trim();
 }
 

@@ -1,3 +1,4 @@
+import { FREE_TEXT_CHARS, cleanText } from "@/lib/chat-label";
 /**
  * Guardrails around the AI assistant, on the server, so they hold whatever the
  * browser sends and whatever the model is told.
@@ -97,33 +98,7 @@ const FORBIDDEN_KEY = /password|email|token|secret|^external/i;
 const FREE_TEXT_KEYS = new Set([
   "description", "merchant", "name", "label", "notes", "category", "categoryName", "account", "accountName",
 ]);
-const FREE_TEXT_CHARS = 120;
 const OTHER_TEXT_CHARS = 1_000;
-// Control characters, zero-width characters and text-direction overrides, which can hide text or disguise it.
-const HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
-
-/**
- * Other people's details that turn up in descriptions (transfers, Bizum, refunds). The model
- * never needs them to answer. Order matters: account numbers before card numbers.
- */
-const REDACTIONS: [RegExp, string | ((match: string) => string)][] = [
-  [/(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]"],
-  // Account numbers (IBAN), written together or in groups of four.
-  [/\b[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?)\b/gi, "[account number]"],
-  [/\b(?:\d[ -]?){12,18}\d\b/g, (m) => `[card ending ${m.replace(/\D/g, "").slice(-4)}]`],
-  [/\+\d[\d ()-]{7,}\d/g, "[phone]"],
-  [/\b[6789](?:[ .-]?\d){8}\b/g, "[phone]"],
-  [/\b0(?:[ .-]?\d){10}\b/g, "[phone]"],
-  [/(?<!\d)(?:\([2-9]\d{2}\)|\b[2-9]\d{2})[ .-]?[2-9]\d{2}[ .-]?\d{4}\b/g, "[phone]"],
-];
-
-function cleanText(value: string, max: number): string {
-  // Omit oversized fields whole so truncation cannot expose part of an identifier.
-  if (value.length > 4096) return "[long text omitted]";
-  let text = value.replace(HIDDEN, "").replace(/\s+/g, " ").trim();
-  for (const [pattern, replacement] of REDACTIONS) text = text.replace(pattern, replacement as string);
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
 
 /** The same value without fields that must never leave the server (at any depth). Text is untouched. */
 export function removeForbidden(value: unknown): unknown {

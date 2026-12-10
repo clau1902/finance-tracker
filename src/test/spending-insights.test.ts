@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeInsights, monthBefore, type InsightInput } from "@/lib/spending-insights";
+import { computeWhatIf, computeInsights, monthBefore, type InsightInput } from "@/lib/spending-insights";
 
 const base: InsightInput = {
   currentMonth: "2026-11",
@@ -229,4 +229,16 @@ describe("computeInsights: what if", () => {
     expect(ambiguous.cuts).toEqual([{ description: "Cancel Gym Plus", monthlySaving: 5 }]);
     expect(ambiguous.problems[0]).toMatch(/matches several/);
   });
+});
+
+it("resolves masked what-if names and refuses ambiguous matches", () => {
+  const cuts = [{ kind: "category" as const, category: "Rent [phone]", percent: 20 },
+    { kind: "recurring" as const, name: "Tutor [email]" }];
+  const category = { name: "Rent 612345678", average: 100 };
+  const payment = { name: "Tutor jane@example.com", monthly: 10, category: null, frequency: "monthly" };
+  expect(computeWhatIf(cuts, [category], [payment], []).totalMonthlySaving).toBe(30);
+  const ambiguous = computeWhatIf(cuts, [category, { ...category, name: "Rent 699999999" }],
+    [payment, { ...payment, name: "Tutor pat@example.com" }], []);
+  expect(ambiguous.totalMonthlySaving).toBe(0);
+  expect(ambiguous.problems).toHaveLength(2);
 });

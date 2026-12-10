@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { accounts, categories, transactions } from "@/lib/schema";
 import { parseDate, parseRangeEnd } from "@/lib/dates";
 import { cleanToolOutput } from "@/lib/chat-guard";
-import { containsText } from "@/lib/text-search";
+import { matchesChatDescription } from "@/lib/chat-description-search";
 import { getExchangeRates } from "@/lib/fx";
 import { getUserCurrency } from "@/lib/user-currency";
 import { getRecurringPayments } from "@/lib/recurring-data";
@@ -47,7 +47,7 @@ async function buildConditions(userId: number, f: Omit<TransactionFilters, "type
     if (!to) return { error: `Invalid toDate: ${f.toDate}` };
     conditions.push(lte(transactions.date, to));
   }
-  if (f.search) conditions.push(containsText(transactions.description, f.search));
+  if (f.search) conditions.push(matchesChatDescription(transactions.description, f.search));
   if (f.category) {
     // A category that does not exist must not quietly come out as "you spent nothing".
     const own = await db
@@ -74,7 +74,7 @@ async function buildConditions(userId: number, f: Omit<TransactionFilters, "type
         ? sql<number>`coalesce(${transactions.categoryId}, ${builtin.id})`
         : transactions.categoryId;
       const active = await db.select({ bucket }).from(transactions)
-        .where(and(...conditions)).groupBy(bucket).limit(2);
+        .where(and(...conditions)).groupBy(sql`1`).limit(2);
       if (active.length > 1) return { error: "Several categories match these transactions. Ask whether to combine them." };
       if (!active.length) conditions.push(sql`false`);
       else if (active[0].bucket === null) conditions.push(isNull(bucket));

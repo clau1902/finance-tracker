@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { categories, merchantRules, transactions } from "@/lib/schema";
 import type { TrueLayerTransaction } from "@/lib/truelayer";
@@ -16,20 +16,24 @@ function chunks<T>(items: T[], size: number): T[][] {
   return out;
 }
 
-/** Id of the user's "Uncategorized" category, created on first use. */
-export async function getOrCreateUncategorizedId(userId: number, ex: Executor = db): Promise<number> {
-  const [existing] = await ex
-    .select({ id: categories.id })
-    .from(categories)
-    .where(and(eq(categories.userId, userId), eq(categories.name, UNCATEGORIZED)))
-    .limit(1);
-  if (existing) return existing.id;
+async function findUncategorizedIds(userId: number, ex: Executor) {
+  return ex.select({ id: categories.id }).from(categories)
+    .where(and(eq(categories.userId, userId), eq(categories.name, UNCATEGORIZED)));
+}
 
-  const [created] = await ex
-    .insert(categories)
-    .values({ userId, name: UNCATEGORIZED, type: "expense", color: "#94a3b8", icon: "tag" })
-    .returning({ id: categories.id });
-  return created.id;
+/** Imports need a real category ID. Serialize only its first creation for this user. */
+export async function getOrCreateUncategorizedId(userId: number): Promise<number> {
+  const [existing] = await findUncategorizedIds(userId, db);
+  if (existing) return existing.id;
+  return db.transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(71025, ${userId}::int)`);
+    const [current] = await findUncategorizedIds(userId, tx);
+    if (current) return current.id;
+    const [created] = await tx.insert(categories)
+      .values({ userId, name: UNCATEGORIZED, type: "expense", color: "#94a3b8", icon: "tag" })
+      .returning({ id: categories.id });
+    return created.id;
+  });
 }
 
 export interface ImportResult {
@@ -142,10 +146,10 @@ export async function rememberMerchantCategory(
   const key = merchantKey(label);
   if (!key) return 0;
 
-  const uncategorizedId = await getOrCreateUncategorizedId(userId, ex);
+  const uncategorized = await findUncategorizedIds(userId, ex);
   const eligible = and(
     eq(transactions.userId, userId),
-    or(eq(transactions.categoryId, uncategorizedId), isNull(transactions.categoryId)),
+    or(inArray(transactions.categoryId, uncategorized.map(c => c.id)), isNull(transactions.categoryId)),
     inArray(transactions.type, type ? [type] : ["income", "expense"])
   );
   const candidates = await ex

@@ -28,8 +28,14 @@ export function foldAccents(value: string): string {
 }
 
 /** `column` contains `term`, ignoring capitals and accents. The term is matched literally (no wildcards). */
-export function containsText(column: AnyColumn, term: string): SQL {
+export function containsText(column: AnyColumn | SQL, term: string): SQL {
   const pattern = `%${escapeLike(foldAccents(term))}%`;
   // FROM and TO are constants defined above, never user input.
   return sql`translate(lower(${column}), ${sql.raw(`'${FROM}'`)}, ${sql.raw(`'${TO}'`)}) like ${pattern}`;
+}
+
+/** Both operands use ICU's root locale, even on databases initialized with LC_CTYPE=C. */
+export function chatContainsText(value: SQL, term: string): SQL {
+  const fold = (text: SQL) => sql`translate(lower((${text}) collate pg_catalog."und-x-icu"), ${sql.raw(`'${FROM}'`)}, ${sql.raw(`'${TO}'`)})`;
+  return sql`${fold(value)} like ${fold(sql`${"%" + escapeLike(term) + "%"}::text`)}`;
 }

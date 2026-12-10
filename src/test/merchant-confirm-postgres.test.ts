@@ -2,7 +2,7 @@
 import { expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { rememberMerchantCategory } from "@/lib/bank-import";
+import { getOrCreateUncategorizedId, rememberMerchantCategory } from "@/lib/bank-import";
 import { users, categories, accounts, transactions, merchantRules } from "@/lib/schema";
 
 it.skipIf(process.env.TEST_MERCHANT_POSTGRES !== "1")("only the winning confirmation changes the expense and rule", async () => {
@@ -12,7 +12,7 @@ it.skipIf(process.env.TEST_MERCHANT_POSTGRES !== "1")("only the winning confirma
   try {
     const [account] = await db.insert(accounts).values({ name: "Test", userId }).returning();
     const [first, second] = await db.insert(categories).values(
-      ["First", "Second", "Uncategorized"].map(name => ({ name, userId, type: "expense" as const }))
+      ["First", "Second"].map(name => ({ name, userId, type: "expense" as const }))
     ).returning();
     const label = "Example Shop";
     const [expense] = await db.insert(transactions).values({ userId, accountId: account.id, description: label, amount: "10", type: "expense" }).returning();
@@ -35,6 +35,10 @@ it.skipIf(process.env.TEST_MERCHANT_POSTGRES !== "1")("only the winning confirma
       }
     });
     expect(await waiting).toBe(0);
+    expect(await db.select().from(categories).where(eq(categories.userId, userId))).toHaveLength(2);
+    const ids = await Promise.all([getOrCreateUncategorizedId(userId), getOrCreateUncategorizedId(userId)]);
+    expect(ids[0]).toBe(ids[1]);
+    expect(await db.select().from(categories).where(eq(categories.userId, userId))).toHaveLength(3);
     expect((await db.select().from(transactions).where(eq(transactions.id, expense.id)))[0].categoryId).toBe(first.id);
     expect((await db.select().from(merchantRules).where(eq(merchantRules.userId, userId)))[0].categoryId).toBe(first.id);
   } finally {

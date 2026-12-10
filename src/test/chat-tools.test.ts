@@ -68,7 +68,7 @@ beforeEach(() => {
 
 describe("getSpendingTotal", () => {
   it("adds up every match, with no row limit, for this user only", async () => {
-    h.respond = () => Array.from({ length: 80 }, () => tx("2.50"));
+    h.respond = q => q.fields.length === 1 ? [] : Array.from({ length: 80 }, () => tx("2.50"));
     const result = await run("getSpendingTotal", { type: "expense", search: "merca" });
 
     expect(result).toMatchObject({ currency: "EUR", count: 80, total: 200 });
@@ -76,19 +76,19 @@ describe("getSpendingTotal", () => {
     expect(h.queries[0].limit).toBeUndefined();
     const { sql, params } = toSql(h.queries[0]);
     expect(sql).toContain('"transactions"."user_id" = $1');
-    expect(params).toEqual([7, "expense", "%merca%"]);
+    expect(params.slice(0, 3)).toEqual([7, "expense", "%merca%"]);
   });
 
   it("finds text whatever its accents or capitals", async () => {
     await run("getSpendingTotal", { type: "expense", search: "CAFÉ Año" });
     const { sql, params } = toSql(h.queries[0]);
     expect(sql).toContain("translate(lower(");
-    expect(params).toEqual([7, "expense", "%cafe ano%"]);
+    expect(params.slice(0, 3)).toEqual([7, "expense", "%CAFÉ Año%"]);
   });
 
   it("treats the search text literally and includes the whole end day", async () => {
     await run("getSpendingTotal", { type: "expense", search: "50%_off", fromDate: "2026-01-01", toDate: "2026-01-31" });
-    expect(toSql(h.queries[0]).params).toEqual([
+    expect(toSql(h.queries[0]).params.slice(0, 5)).toEqual([
       7, "expense", "2026-01-01T00:00:00.000Z", "2026-01-31T23:59:59.999Z", "%50\\%\\_off%",
     ]);
   });
