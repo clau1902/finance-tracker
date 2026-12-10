@@ -3,6 +3,7 @@ import { and, count, desc, eq, gte, inArray, isNull, lte, max, min, or, sql, typ
 import { db } from "@/lib/db";
 import { accounts, categories, transactions } from "@/lib/schema";
 import { parseDate, parseRangeEnd } from "@/lib/dates";
+import { cleanToolOutput } from "@/lib/chat-guard";
 import { containsText } from "@/lib/text-search";
 import { getExchangeRates } from "@/lib/fx";
 import { getUserCurrency } from "@/lib/user-currency";
@@ -23,6 +24,7 @@ export interface TransactionFilters {
   type?: "income" | "expense" | "all";
   search?: string;
   category?: string;
+  combineMatchingCategories?: boolean;
   fromDate?: string;
   toDate?: string;
 }
@@ -30,9 +32,10 @@ export interface TransactionFilters {
 const UNCATEGORIZED = "Uncategorized";
 
 /** The WHERE conditions for a set of filters, or an explanation of what is wrong with them. */
-async function buildConditions(userId: number, f: TransactionFilters): Promise<{ conditions: SQL[] } | { error: string; availableCategories?: string[] }> {
+async function buildConditions(userId: number, f: Omit<TransactionFilters, "type"> & { type?: TransactionFilters["type"] | "both" }): Promise<{ conditions: SQL[] } | { error: string; availableCategories?: string[] }> {
   const conditions: SQL[] = [eq(transactions.userId, userId)];
-  if (f.type && f.type !== "all") conditions.push(eq(transactions.type, f.type));
+  if (f.type === "both") conditions.push(inArray(transactions.type, ["income", "expense"]));
+  else if (f.type && f.type !== "all") conditions.push(eq(transactions.type, f.type));
   if (f.fromDate) {
     const from = parseDate(f.fromDate);
     if (!from) return { error: `Invalid fromDate: ${f.fromDate}` };
@@ -52,15 +55,31 @@ async function buildConditions(userId: number, f: TransactionFilters): Promise<{
       .from(categories)
       .where(eq(categories.userId, userId));
     const wanted = f.category.trim().toLowerCase();
-    const ids = own.filter((c) => c.name.toLowerCase() === wanted).map((c) => c.id);
+    const named = own.filter((c) =>
+      c.name.trim().toLowerCase() === wanted || String(cleanToolOutput(c.name, "category")).toLowerCase() === wanted
+    );
     const wantsUncategorized = wanted === UNCATEGORIZED.toLowerCase();
-    if (ids.length === 0 && !wantsUncategorized) {
+    if (named.length === 0 && !wantsUncategorized) {
       return { error: `There is no category called "${f.category}".`, availableCategories: own.map((c) => c.name) };
     }
+    const ids = named.map(c => c.id);
     const matches: SQL[] = [];
-    if (ids.length > 0) matches.push(inArray(transactions.categoryId, ids));
+    if (ids.length) matches.push(inArray(transactions.categoryId, ids));
     if (wantsUncategorized) matches.push(isNull(transactions.categoryId));
     conditions.push(or(...matches)!);
+    if (ids.length > 1 && !f.combineMatchingCategories) {
+      // Unassigned rows belong to the same bucket as the built-in Uncategorized category.
+      const builtin = named.find(c => c.name === UNCATEGORIZED);
+      const bucket = wantsUncategorized && builtin
+        ? sql<number>`coalesce(${transactions.categoryId}, ${builtin.id})`
+        : transactions.categoryId;
+      const active = await db.select({ bucket }).from(transactions)
+        .where(and(...conditions)).groupBy(bucket).limit(2);
+      if (active.length > 1) return { error: "Several categories match these transactions. Ask whether to combine them." };
+      if (!active.length) conditions.push(sql`false`);
+      else if (active[0].bucket === null) conditions.push(isNull(bucket));
+      else conditions.push(sql`${bucket} = ${active[0].bucket}`);
+    }
   }
   return { conditions };
 }
@@ -144,21 +163,15 @@ export async function getSpendingTotal(
   filters: Omit<TransactionFilters, "type"> & { type: "income" | "expense" | "both" }
 ) {
   const { type, ...rest } = filters;
+  const built = await buildConditions(userId, filters);
+  if ("error" in built) return built;
   const one = async (kind: "income" | "expense") => {
-    const built = await buildConditions(userId, { ...rest, type: kind });
-    if ("error" in built) return built;
-    const { currency, rows, notes } = await inMainCurrency(userId, await fetchSpendRows(built.conditions));
+    const where = type === "both" ? [...built.conditions, eq(transactions.type, kind)] : built.conditions;
+    const { currency, rows, notes } = await inMainCurrency(userId, await fetchSpendRows(where));
     return { currency, ...summarize(rows), notes };
   };
-
-  if (type !== "both") {
-    const result = await one(type);
-    return "error" in result ? result : { type, filters: rest, ...result };
-  }
-
+  if (type !== "both") return { type, filters: rest, ...await one(type) };
   const [income, expenses] = await Promise.all([one("income"), one("expense")]);
-  if ("error" in income) return income;
-  if ("error" in expenses) return expenses;
   return {
     type,
     filters: rest,

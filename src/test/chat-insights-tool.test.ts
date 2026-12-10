@@ -6,6 +6,7 @@ import type { LanguageModelV3StreamPart } from "@ai-sdk/provider";
 
 const h = vi.hoisted(() => ({
   failProvider: false,
+  onSecondStep: undefined as (() => void) | undefined,
   configured: true,
   consent: true,
   modelCalls: 0,
@@ -47,6 +48,7 @@ vi.mock("@ai-sdk/anthropic", () => ({
         const system = String(prompt.find((m) => m.role === "system")?.content ?? "");
         const sawToolResult = prompt.some((m) => m.role === "tool");
         h.calls.push({ system, toolNames: (options.tools ?? []).map((t) => t.name), sawToolResult, prompt, maxOutputTokens: options.maxOutputTokens });
+        if (sawToolResult) h.onSecondStep?.();
         const chunks: LanguageModelV3StreamPart[] = sawToolResult
           ? [
               { type: "stream-start" as const, warnings: [] },
@@ -67,10 +69,11 @@ vi.mock("@ai-sdk/anthropic", () => ({
 
 import { POST } from "@/app/api/chat/route";
 
-const ask = () =>
+const ask = (signal?: AbortSignal) =>
   POST(
     new NextRequest("http://localhost/api/chat", {
       method: "POST",
+      signal,
       body: JSON.stringify({
         messages: [{ id: "1", role: "user", parts: [{ type: "text", text: "Where could I spend less?" }] }],
       }),
@@ -80,6 +83,7 @@ const ask = () =>
 beforeEach(() => {
   h.calls = [];
   h.failProvider = false;
+  h.onSecondStep = undefined;
   h.configured = true;
   h.consent = true;
   h.modelCalls = 0;
@@ -247,4 +251,16 @@ describe("chat: guardrails", () => {
     expect(toolMessage).not.toContain("\\n\\n");
     expect(toolMessage).not.toContain("ana@example.com");
   });
+});
+
+it("records the completed lookup step when the client disconnects during the answer", async () => {
+  const request = new AbortController();
+  h.onSecondStep = () => request.abort();
+  const response = await ask(request.signal);
+  await response.text();
+  expect(h.usage).toHaveBeenCalledTimes(1);
+  expect(h.usage.mock.calls[0]).toEqual([
+    expect.objectContaining({ steps: 1, inputTokens: 1, outputTokens: 1, toolNames: ["getSpendingInsights"] }),
+    17,
+  ]);
 });

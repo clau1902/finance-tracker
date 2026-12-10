@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
 import { merchantRules, transactions } from "@/lib/schema";
 import type { TrueLayerTransaction } from "@/lib/truelayer";
 
@@ -26,8 +28,12 @@ vi.mock("@/lib/db", () => {
     }),
     update: () => ({
       set: (values: unknown) => {
-        state.updates.push(values);
-        return thenable(() => ({ rowCount: 2 }));
+        return { where: (condition: SQL) => {
+          const query = new PgDialect().sqlToQuery(condition);
+          state.updates.push({ values, query });
+          const ids = query.sql.match(/"transactions"\."id" in \(([^)]+)\)/)?.[1];
+          return { rowCount: ids?.split(",").length ?? 0 };
+        } };
       },
     }),
   };
@@ -154,7 +160,10 @@ describe("rememberMerchantCategory", () => {
     expect(count).toBe(2); // ids 1 and 3, not the Lidl one
     const rule = state.inserts.find((i) => i.table === merchantRules)!.values;
     expect(rule).toEqual({ userId: 1, merchantKey: "mercadona madrid", categoryId: 1 });
-    expect(state.updates).toEqual([{ categoryId: 1 }]);
+    expect(state.updates).toEqual([{ values: { categoryId: 1 }, query: expect.objectContaining({
+      sql: expect.stringContaining('"transactions"."id" in ($5, $6)'),
+      params: [1, 9, "income", "expense", 1, 3],
+    }) }]);
   });
 
   it("does nothing when the label has no usable merchant words", async () => {

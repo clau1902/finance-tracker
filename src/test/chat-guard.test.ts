@@ -199,3 +199,7 @@ it("redacts mixed-case account identifiers and omits oversized lookup text", () 
   expect(cleanToolOutput("Transfer gb82west12345698765432")).toBe("Transfer [account number]");
   expect(cleanToolOutput("a".repeat(90_000), "description")).toBe("[long text omitted]");
 });
+
+it.each(["612.345.678", "07700 900123", "(415) 555-0123"])("masks domestic number %s in lookup descriptions", number => {
+  expect(cleanToolOutput({ description: "Refund from Jane " + number })).toEqual({ description: "Refund from Jane [phone]" });
+});

@@ -65,7 +65,11 @@ export async function POST(req: NextRequest) {
   }
 
   const started = Date.now();
+  let recorded = false;
   const record = (steps: { toolCalls: { toolName: string }[]; usage: LanguageModelUsage }[], usage?: LanguageModelUsage) => {
+    // The SDK can emit both abort and finish for the same stream.
+    if (recorded) return;
+    recorded = true;
     const total = usage ?? {
       inputTokens: steps.reduce((s, x) => s + (x.usage.inputTokens ?? 0), 0),
       outputTokens: steps.reduce((s, x) => s + (x.usage.outputTokens ?? 0), 0),
@@ -95,6 +99,7 @@ export async function POST(req: NextRequest) {
   const model = anthropic(MODEL);
   const remaining = (steps: { usage: LanguageModelUsage }[]) => steps.reduce((left, step) => left - (step.usage.outputTokens ?? MAX_OUTPUT_TOKENS), MAX_OUTPUT_TOKENS);
   const result = streamText({
+    abortSignal: req.signal,
     model,
     system: cachedSystem(CHAT_SYSTEM_PROMPT(now)),
     messages: modelMessages,

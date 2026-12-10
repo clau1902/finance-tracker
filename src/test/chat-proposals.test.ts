@@ -164,3 +164,10 @@ it.each(["Shop Alice Market", "Shop Alice Florist"])("refuses a displayed mercha
     expect(result.problems[0]).toContain("Choose the transactions");
   }
 });
+
+it("accepts the merchant label from a spending total only when it identifies one group", () => {
+  const changes = [{ kind: "categorize" as const, category: "Groceries", merchant: "ACME" }];
+  const uncategorized = [{ description: "612345678 ACME" }];
+  expect(resolveChanges(changes, { ...known, uncategorized }).proposals[0]).toMatchObject({ label: uncategorized[0].description, transactionCount: 1 });
+  expect(resolveChanges(changes, { ...known, uncategorized: [...uncategorized, { description: "ACME" }] }).proposals).toEqual([]);
+});

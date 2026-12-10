@@ -115,9 +115,10 @@ export function resolveChanges(changes: Change[], known: Known): { proposals: Pr
         description,
         key: merchantKey(description),
         visible: displayedMerchantKey(description),
+        summary: merchantKey(String(cleanToolOutput(displayName(description), "merchant"))),
       }));
-      const exact = merchants.some((m) => m.visible === wanted);
-      const matching = merchants.filter((m) => wanted && (exact ? m.visible === wanted : m.visible.startsWith(`${wanted} `)));
+      const exact = merchants.some((m) => m.visible === wanted || m.summary === wanted);
+      const matching = merchants.filter((m) => wanted && [m.visible, m.summary].some(key => exact ? key === wanted : key.startsWith(`${wanted} `)));
       const candidates = new Set(matching.map((m) => m.key));
       if (candidates.size > 1) {
         const labels = [...new Set(matching.map((m) => m.visible))];
@@ -125,7 +126,7 @@ export function resolveChanges(changes: Change[], known: Known): { proposals: Pr
         continue;
       }
       const matches = merchants.filter((m) => m.key && candidates.has(m.key));
-      if (new Set(matches.map((m) => m.visible)).size > 1) {
+      if (matches.length !== matching.length || new Set(matches.map((m) => m.visible)).size > 1) {
         problems.push(new AmbiguousMerchantError().message);
         continue;
       }

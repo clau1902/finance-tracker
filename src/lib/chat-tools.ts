@@ -24,6 +24,7 @@ import {
 const month = z.number().int().min(1).max(12).describe("Month number 1–12");
 const year = z.number().int().min(2000).max(2100).describe("Year, e.g. 2026");
 const search = z.string().max(100).optional().describe("Text to find in the transaction description, e.g. a shop name");
+const combineMatchingCategories = z.boolean().optional().describe("Set true only when the user explicitly asks to combine categories with matching names.");
 const category = z.string().max(100).optional().describe('Category name, e.g. "Groceries" or "Uncategorized"');
 const fromDate = z.string().max(40).optional().describe("Start date, ISO format e.g. 2026-03-01");
 const toDate = z.string().max(40).optional().describe("End date (included), ISO format e.g. 2026-03-31");
@@ -60,6 +61,7 @@ export function chatTools(userId: number, now: Date) {
         type: z.enum(["expense", "income", "both"]).default("expense"),
         search,
         category,
+        combineMatchingCategories,
         fromDate,
         toDate,
       }),
@@ -141,6 +143,7 @@ export function chatTools(userId: number, now: Date) {
         type: z.enum(["income", "expense", "all"]).default("all").describe("Filter by type"),
         search,
         category,
+        combineMatchingCategories,
         fromDate,
         toDate,
       }),

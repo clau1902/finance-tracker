@@ -112,7 +112,9 @@ const REDACTIONS: [RegExp, string | ((match: string) => string)][] = [
   [/\b[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?)\b/gi, "[account number]"],
   [/\b(?:\d[ -]?){12,18}\d\b/g, (m) => `[card ending ${m.replace(/\D/g, "").slice(-4)}]`],
   [/\+\d[\d ()-]{7,}\d/g, "[phone]"],
-  [/\b[6789](?:[ -]?\d){8}\b/g, "[phone]"],
+  [/\b[6789](?:[ .-]?\d){8}\b/g, "[phone]"],
+  [/\b0(?:[ .-]?\d){10}\b/g, "[phone]"],
+  [/(?<!\d)(?:\([2-9]\d{2}\)|\b[2-9]\d{2})[ .-]?[2-9]\d{2}[ .-]?\d{4}\b/g, "[phone]"],
 ];
 
 function cleanText(value: string, max: number): string {

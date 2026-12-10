@@ -157,7 +157,7 @@ describe("getSpendingTotal: split by category and by currency", () => {
   it("gives one month's income and expenses together, with the difference", async () => {
     h.respond = (q) => {
       const { params } = toSql(q);
-      return params.includes("income") ? [tx("2000", { type: "income", category: "Salary" })] : [tx("120"), tx("30")];
+      return params.at(-1) === "income" ? [tx("2000", { type: "income", category: "Salary" })] : [tx("120"), tx("30")];
     };
     const result = await run("getSpendingTotal", { type: "both", fromDate: "2026-11-01", toDate: "2026-11-30" });
 
@@ -316,4 +316,36 @@ describe("the set of tools", () => {
       expect(Object.keys(shape).join(" ")).not.toMatch(/user/i);
     }
   });
+});
+
+it.each(["getTransactions", "getSpendingTotal"] as const)("%s resolves the displayed category and refuses collisions", async tool => {
+  const names = [{ id: 8, name: "Pet  Care", type: "expense" }];
+  h.respond = q => q.fields.includes("id") ? names : q.fields.includes("bucket") ? names.map(c => ({ bucket: c.id })) : [];
+  await run(tool, { type: "expense", category: "Pet Care", limit: 10 });
+  expect(toSql(h.queries[1]).params).toContain(8);
+  names.push({ id: 9, name: "Pet Care", type: "expense" });
+  expect((await run(tool, { type: "expense", category: "Pet Care" })).error).toMatch(/Several categories/);
+});
+
+it.each(["getTransactions", "getSpendingTotal"] as const)("%s accepts literal and displayed phone-like category names", async tool => {
+  h.respond = q => q.fields.includes("id") ? [{ id: 8, name: "Family 612345678", type: "expense" }] : [];
+  for (const category of ["Family 612345678", "Family [phone]"]) {
+    h.queries = [];
+    const result = await run(tool, { type: "expense", category, limit: 10 });
+    expect(result.error).toBeUndefined();
+    expect(toSql(h.queries[1]).params).toEqual([7, "expense", 8]);
+  }
+});
+
+it.each(["getTransactions", "getSpendingTotal"] as const)("%s uses the requested direction to distinguish category names", async tool => {
+  h.respond = q => q.fields.includes("id") ? [
+    { id: 8, name: "Other", type: "expense" },
+    { id: 9, name: "other", type: "income" },
+  ] : q.fields.includes("bucket") ? [{ bucket: toSql(q).params.includes("expense") ? 8 : 9 }] : [];
+  for (const [type, id] of [["expense", 8], ["income", 9]] as const) {
+    h.queries = [];
+    const result = await run(tool, { type, category: "Other", limit: 10 });
+    expect(result.error).toBeUndefined();
+    expect(toSql(h.queries[2]).params.at(-1)).toBe(id);
+  }
 });
