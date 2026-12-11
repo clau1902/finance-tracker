@@ -45,6 +45,16 @@ it.skipIf(process.env.TEST_CHAT_CATEGORY_POSTGRES !== "1")("resolves colliding n
       if ("error" in list) throw new Error(list.error);
       expect(list.transactions.reduce((sum, t) => sum + t.amount, 0)).toBe(expected);
     }
+    const [lowercase] = await db.insert(categories).values({ userId: b.id, name: "uncategorized", type: "expense" }).returning();
+    await insert(lowercase, "7", "2026-01-01");
+    await db.insert(transactions).values({ userId: b.id, accountId: wallets[1].id, description: "Unassigned", type: "expense", amount: "5" });
+    const unassigned = { type: "expense" as const, category: "Uncategorized" };
+    expect(await getSpendingTotal(b.id, unassigned)).toHaveProperty("error", expect.stringContaining("combine"));
+    expect(await findTransactions(b.id, unassigned, 10)).toHaveProperty("error", expect.stringContaining("combine"));
+    const combined = { ...unassigned, combineMatchingCategories: true };
+    expect(await getSpendingTotal(b.id, combined)).toMatchObject({ total: 12, count: 2 });
+    expect(await findTransactions(b.id, combined, 10)).toMatchObject({ shown: 2, totalMatching: 2 });
+    expect(await getSpendingTotal(b.id, { ...unassigned, search: "Unassigned" })).toMatchObject({ total: 5 });
     await db.execute(sql`insert into transactions (user_id, account_id, category_id, description, type, amount)
       select ${a.id}, ${wallets[0].id}, ${regular.id}, 'Unrelated reference ' || n, 'expense', 1
       from generate_series(1, 1000) n`);
@@ -59,6 +69,7 @@ it.skipIf(process.env.TEST_CHAT_CATEGORY_POSTGRES !== "1")("resolves colliding n
       ["МАГАЗИН", "магазин"],
       ["АПТЕКА jane@example.com", "аптека [email]"],
       ["Discount 50%_off", "50%_off"],
+      ["cafe ano", "CAFÉ Año"],
     ]) {
       await db.insert(transactions).values({ userId: a.id, accountId: wallets[0].id, categoryId: petA.id,
         description, type: "expense", amount: "4" });

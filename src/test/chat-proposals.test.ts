@@ -171,3 +171,15 @@ it("accepts the merchant label from a spending total only when it identifies one
   expect(resolveChanges(changes, { ...known, uncategorized }).proposals[0]).toMatchObject({ label: uncategorized[0].description, transactionCount: 1 });
   expect(resolveChanges(changes, { ...known, uncategorized: [...uncategorized, { description: "ACME" }] }).proposals).toEqual([]);
 });
+
+it.each(["Family  Meals", "Rent 699999999"])("resolves literal %s for budgets, merchant categorization and goals", name => {
+  const category = { id: 8, type: "expense", name };
+  const account = { ...known.accounts[0], name };
+  const result = resolveChanges([
+    { kind: "budget", category: name, monthlyLimit: 80 },
+    { kind: "categorize", category: name, merchant: "Mercadona" },
+    { kind: "goal", account: name, name: "Buffer", targetAmount: 500 },
+  ], { ...known, categories: [category], accounts: [account] });
+  expect(result.problems).toEqual([]);
+  expect(result.proposals).toMatchObject([{ categoryId: 8 }, { categoryId: 8 }, { accountId: account.id }]);
+});

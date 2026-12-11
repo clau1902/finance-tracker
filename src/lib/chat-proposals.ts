@@ -9,6 +9,7 @@ import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { accounts, budgets, categories, transactions } from "@/lib/schema";
+import { matchesChatName } from "@/lib/chat-label";
 import { cleanToolOutput } from "@/lib/chat-guard";
 import { AmbiguousMerchantError, displayedMerchantKey } from "@/lib/chat-merchant";
 import { merchantKey } from "@/lib/categorize";
@@ -87,7 +88,7 @@ export function resolveChanges(changes: Change[], known: Known): { proposals: Pr
   const expenseNames = known.categories.filter((c) => c.type === "expense" && !same(c.name, UNCATEGORIZED_NAME)).map((c) => c.name);
 
   const findCategory = (name: string) => {
-    const matches = known.categories.filter((c) => same(String(cleanToolOutput(c.name, "category")), name));
+    const matches = known.categories.filter((c) => matchesChatName(c.name, name));
     if (matches.length > 1) {
       problems.push("Several categories share that display name. Choose the category in the app.");
       return null;
@@ -159,7 +160,7 @@ export function resolveChanges(changes: Change[], known: Known): { proposals: Pr
         currency: known.mainCurrency,
       });
     } else {
-      const matches = known.accounts.filter((a) => a.type !== "credit" && same(String(cleanToolOutput(a.name, "name")), change.account));
+      const matches = known.accounts.filter((a) => a.type !== "credit" && matchesChatName(a.name, change.account));
       if (matches.length > 1) {
         problems.push("Several accounts share that display name. Choose the account on the Goals page.");
         continue;

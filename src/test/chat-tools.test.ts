@@ -82,7 +82,7 @@ describe("getSpendingTotal", () => {
   it("finds text whatever its accents or capitals", async () => {
     await run("getSpendingTotal", { type: "expense", search: "CAFÉ Año" });
     const { sql, params } = toSql(h.queries[0]);
-    expect(sql).toContain("translate(lower(");
+    expect(sql).toContain(" like translate(lower(");
     expect(params.slice(0, 3)).toEqual([7, "expense", "%CAFÉ Año%"]);
   });
 

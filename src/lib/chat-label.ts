@@ -26,3 +26,9 @@ export function cleanText(value: string, max: number): string {
   const characters = [...text];
   return characters.length > max ? characters.slice(0, max - 1).join("") + "…" : text;
 }
+
+/** A lookup may receive the user's original name or the label shown in chat. */
+export function matchesChatName(stored: string, requested: string): boolean {
+  const wanted = requested.trim().toLowerCase();
+  return stored.trim().toLowerCase() === wanted || cleanText(stored, FREE_TEXT_CHARS).toLowerCase() === wanted;
+}

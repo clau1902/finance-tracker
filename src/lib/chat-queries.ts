@@ -3,7 +3,7 @@ import { and, count, desc, eq, gte, inArray, isNull, lte, max, min, or, sql, typ
 import { db } from "@/lib/db";
 import { accounts, categories, transactions } from "@/lib/schema";
 import { parseDate, parseRangeEnd } from "@/lib/dates";
-import { cleanToolOutput } from "@/lib/chat-guard";
+import { matchesChatName } from "@/lib/chat-label";
 import { matchesChatDescription } from "@/lib/chat-description-search";
 import { getExchangeRates } from "@/lib/fx";
 import { getUserCurrency } from "@/lib/user-currency";
@@ -55,9 +55,7 @@ async function buildConditions(userId: number, f: Omit<TransactionFilters, "type
       .from(categories)
       .where(eq(categories.userId, userId));
     const wanted = f.category.trim().toLowerCase();
-    const named = own.filter((c) =>
-      c.name.trim().toLowerCase() === wanted || String(cleanToolOutput(c.name, "category")).toLowerCase() === wanted
-    );
+    const named = own.filter(c => matchesChatName(c.name, wanted));
     const wantsUncategorized = wanted === UNCATEGORIZED.toLowerCase();
     if (named.length === 0 && !wantsUncategorized) {
       return { error: `There is no category called "${f.category}".`, availableCategories: own.map((c) => c.name) };
@@ -67,9 +65,10 @@ async function buildConditions(userId: number, f: Omit<TransactionFilters, "type
     if (ids.length) matches.push(inArray(transactions.categoryId, ids));
     if (wantsUncategorized) matches.push(isNull(transactions.categoryId));
     conditions.push(or(...matches)!);
-    if (ids.length > 1 && !f.combineMatchingCategories) {
-      // Unassigned rows belong to the same bucket as the built-in Uncategorized category.
-      const builtin = named.find(c => c.name === UNCATEGORIZED);
+    // NULL belongs to the exact built-in category, or is a separate bucket if it is absent.
+    const builtin = named.find(c => c.name === UNCATEGORIZED);
+    const bucketCount = ids.length + (wantsUncategorized && !builtin ? 1 : 0);
+    if (bucketCount > 1 && !f.combineMatchingCategories) {
       const bucket = wantsUncategorized && builtin
         ? sql<number>`coalesce(${transactions.categoryId}, ${builtin.id})`
         : transactions.categoryId;
