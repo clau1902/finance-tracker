@@ -80,7 +80,7 @@ describe("AI assistant panel: availability and consent", () => {
     const consent = screen.getByTestId("ai-consent");
     expect(consent.textContent).toContain("Anthropic");
     expect(consent.textContent).toContain("merchant names, amounts, categories, balances");
-    expect(consent.textContent).toMatch(/password, email address and bank login never are/);
+    expect(consent.textContent).toContain("names of people you pay or who pay you");
     expect(screen.queryByPlaceholderText("Ask about your finances…")).toBeNull();
     expect(screen.queryByText("Where could I spend less?")).toBeNull();
     expect(calls().some(([, i]) => i?.method === "PATCH")).toBe(false);

@@ -43,7 +43,7 @@ vi.mock("@ai-sdk/anthropic", () => ({
     new MockLanguageModelV3({
       doStream: async (options) => {
         h.modelCalls++;
-        if (h.failProvider) throw new Error("invalid x-api-key sk-ant-secret");
+        if (h.failProvider) throw Object.assign(new Error("invalid x-api-key sk-ant-secret"), { requestBodyValues: { prompt: "private question" } });
         const prompt = options.prompt as { role: string; content: unknown }[];
         const system = String(prompt.find((m) => m.role === "system")?.content ?? "");
         const sawToolResult = prompt.some((m) => m.role === "tool");
@@ -142,7 +142,7 @@ describe("chat: suggestions to spend less", () => {
     expect(body).toContain("The assistant is unavailable right now");
     expect(body).not.toContain("x-api-key");
     expect(body).not.toContain("sk-ant");
-    expect(log.mock.calls.flat().join(" ")).toContain("x-api-key"); // the real cause is still logged for the owner
+    expect(log.mock.calls).toEqual([["[chat] Provider stream failed"]]);
     log.mockRestore();
   });
 

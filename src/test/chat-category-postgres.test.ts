@@ -84,6 +84,33 @@ it.skipIf(process.env.TEST_CHAT_CATEGORY_POSTGRES !== "1")("resolves colliding n
       }
     }
     expect(await findTransactions(a.id, { search: "absent merchant" }, 1)).toMatchObject({ shown: 0, totalMatching: 0 });
+    // Hold the final account join until another matching category gains an expense.
+    // The earlier category lookup can still read transactions and select petA.
+    for (const lookup of ["list", "total"] as const) {
+      const query = { type: "expense" as const, category: "Pet Care", search: "Concurrent" + lookup };
+      await db.insert(transactions).values({ userId: a.id, accountId: wallets[0].id, categoryId: petA.id,
+        description: query.search, type: "expense", amount: "9" });
+      let reading: Promise<unknown> | undefined;
+      try {
+        await db.transaction(async tx => {
+          await tx.execute(sql`lock table accounts in access exclusive mode`);
+          reading = lookup === "list" ? findTransactions(a.id, query, 10) : getSpendingTotal(a.id, query);
+          let blocked = false;
+          for (let i = 0; i < 100 && !blocked; i++) {
+            const locks = await tx.execute(sql`select 1 from pg_locks where relation = 'accounts'::regclass
+              and not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`);
+            blocked = locks.rows.length > 0;
+            if (!blocked) await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          expect(blocked).toBe(true);
+          await tx.insert(transactions).values({ userId: a.id, accountId: wallets[0].id, categoryId: petB.id,
+            description: query.search, type: "expense", amount: "100" });
+        });
+      } finally {
+        const result = await reading;
+        expect(result).toMatchObject(lookup === "list" ? { totalMatching: 1, shown: 1 } : { total: 9 });
+      }
+    }
     expect(await getSpendingTotal(a.id, filters)).toHaveProperty("error");
     expect(await findTransactions(a.id, filters, 50)).toHaveProperty("error");
   } finally {

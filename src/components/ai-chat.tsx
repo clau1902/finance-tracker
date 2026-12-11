@@ -144,7 +144,7 @@ export function AiChat() {
               <p className="leading-relaxed">
                 It answers using an AI service run by Anthropic. When you ask something, your question and the
                 figures needed to answer it (merchant names, amounts, categories, balances, budgets and goals) are
-                sent to Anthropic. Your password, email address and bank login never are.
+                sent to Anthropic. Transfer descriptions can include names of people you pay or who pay you. Lookups exclude your sign-in details, but what you type in chat is sent to Anthropic.
               </p>
               <p className="text-xs text-muted-foreground">
                 You can turn it off at any time in <Link href="/settings" className="underline">Settings</Link>.

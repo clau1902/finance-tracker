@@ -105,7 +105,7 @@ Fonts are bundled when the app is built, and the page's content security policy 
 
 The assistant (the round button at the bottom right) exists only when `ANTHROPIC_API_KEY` is set; without it the button is not shown at all. It uses Anthropic's API, so **what a user asks it leaves your server**, and it is **off for every user until they turn it on**: the first time they open it they are told what is sent and asked to agree, and they can turn it off again in Settings. The chat route refuses requests from anyone who has not agreed, so this cannot be skipped from the browser.
 
-- **Sent:** the user's messages, and the data the assistant looks up to answer them: transaction descriptions (merchant names), amounts and dates, categories, account names and balances, budgets, savings goals, recurring payments, and totals and averages worked out from them. The date is added to every request.
+- **Sent:** the user's messages, and the data the assistant looks up to answer them: transaction descriptions (including merchant names and names of people involved in transfers), amounts and dates, categories, account names and balances, budgets, savings goals, recurring payments, and totals and averages worked out from them. The date is added to every request.
 - **Private account fields.** Lookups exclude sign-in credentials, the account holder’s email field and bank tokens. What you type into chat goes to Anthropic, so leave private details out of your questions.
 - **It cannot change anything by itself:** its tools only read. Its one way to suggest a change shows a card with exactly what would happen; the Confirm button then uses the same checked routes as the rest of the app, as you.
 - **Guardrails on the server:** the conversation the browser sends is rebuilt before use (no "system" messages, files or unknown lookups; questions up to 2,000 characters; only the latest 30 messages are sent). Before any looked-up data leaves for Anthropic, fields such as passwords, email addresses, tokens and bank ids are removed even if a lookup selected them, and text written by banks or payment senders is stripped of hidden characters and fake line breaks and limited to 120 characters. The assistant is instructed to treat descriptions as data even when they contain instructions. The app masks recognizable account numbers, card numbers, email addresses and common phone-number formats in descriptions. Unrecognized formats and people's names can still reach the model. A lookup that fails tells the model only that it failed (never the database error), and a question can run at most 12 lookups. The assistant has no way to send anything anywhere else, its replies cannot show links or images, and it is told never to point users to websites, phone numbers or money transfers.
@@ -404,7 +404,7 @@ drizzle/                  # Database migrations, applied automatically at startu
 
 - **Run a single instance.** The rate limiter, the bank-sync lock and the sync back-off all live in memory, so a second instance would not share them. For several instances, move the rate limiter to something like [Upstash Redis](https://upstash.com) first.
 - **Back up the database, but not `BANK_TOKEN_KEY` with it.** Anyone with both can read the stored bank tokens.
-- **Update dependencies regularly** and run `npm run audit:prod`; this app handles financial data.
+- **Update dependencies regularly.** GitHub runs `npm run audit:prod` on pushes and pull requests. High and critical production advisories fail the check.
 
 ---
 

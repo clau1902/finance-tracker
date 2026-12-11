@@ -154,7 +154,7 @@ function AiAssistantSetting() {
           <p className="text-sm text-muted-foreground mt-1">
             The assistant answers questions about your money and suggests where you could spend less. To answer, your
             questions and the figures needed (merchant names, amounts, categories, balances, budgets and goals) are
-            sent to Anthropic, an AI company. Your password, email address and bank login never are.
+            sent to Anthropic, an AI company. Transfer descriptions can include names of people you pay or who pay you. Lookups exclude your sign-in details, but what you type in chat is sent to Anthropic.
           </p>
         </div>
         <div className="flex items-center gap-3">

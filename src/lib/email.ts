@@ -1,4 +1,4 @@
-import nodemailer from "nodemailer";
+import nodemailer from "smtp-mailer";
 
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST ?? "localhost",

@@ -99,6 +99,9 @@ export async function POST(req: NextRequest) {
   const model = anthropic(MODEL);
   const remaining = (steps: { usage: LanguageModelUsage }[]) => steps.reduce((left, step) => left - (step.usage.outputTokens ?? MAX_OUTPUT_TOKENS), MAX_OUTPUT_TOKENS);
   const result = streamText({
+    // The SDK default logs the entire provider error, including the request body.
+    // The response handler below logs the failure once.
+    onError: () => {},
     abortSignal: req.signal,
     model,
     system: cachedSystem(CHAT_SYSTEM_PROMPT(now)),
@@ -121,8 +124,8 @@ export async function POST(req: NextRequest) {
 
   return result.toUIMessageStreamResponse({
     // Errors from the AI provider (bad key, outage, quota) go to the log, not to the user.
-    onError: (err) => {
-      console.error("[chat] Provider error:", safeError(err));
+    onError: () => {
+      console.error("[chat] Provider stream failed");
       return ASSISTANT_UNAVAILABLE;
     },
   });
